@@ -4,7 +4,7 @@ on:
   push:
     branches: [spike/restart]
 concurrency:
-  group: spike-restart
+  group: spike-restart-${{ github.sha }}
   cancel-in-progress: true
 permissions:
   contents: read
@@ -43,7 +43,7 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun scripts/zz-restart.ts --framework react-native --image google_apis --work "$RUNNER_TEMP/restart"
         env:
-          MODES: "0,4,5,6"
+          MODES: "0,7,6"
           GAP: ${{ matrix.gap }}
           MINUTES: "28"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

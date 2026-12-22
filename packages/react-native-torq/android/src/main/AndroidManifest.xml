@@ -14,6 +14,20 @@
       android:exported="false"
       android:excludeFromRecents="true"
       android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+    <activity
+      android:name=".TorqRestartNew"
+      android:process=":torq_restart"
+      android:exported="false"
+      android:excludeFromRecents="true"
+      android:taskAffinity=""
+      android:allowTaskReparenting="false"
+      android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density|layoutDirection|colorMode|fontScale|fontWeightAdjustment" />
+    <!-- Keeps the restart's process off the app's WebView folder. -->
+    <provider
+      android:name=".TorqRestartProvider"
+      android:authorities="${applicationId}.torq-restart"
+      android:process=":torq_restart"
+      android:exported="false" />
     <!-- Registers the launch gate before Application.onCreate (R9). Do not remove it. -->
     <provider
       android:name=".TorqInitProvider"

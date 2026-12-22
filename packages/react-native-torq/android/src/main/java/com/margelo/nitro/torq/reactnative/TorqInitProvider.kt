@@ -23,7 +23,7 @@ class TorqInitProvider : ContentProvider() {
             val mode = activity.intent?.getIntExtra("spikeMode", 0) ?: 0
             if (delay >= 0) Thread {
                 Thread.sleep(delay.toLong())
-                TorqRestartActivity.start(it, mode)
+                if (mode == 7) TorqRestartNew.start(it, TorqLaunchGate.resumedActivity) else TorqRestartActivity.start(it, mode)
               }
               .start()
           }

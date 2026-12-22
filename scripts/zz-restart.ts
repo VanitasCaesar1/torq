@@ -285,7 +285,8 @@ const noise = (ms: number) => raw(['shell', `su 2000 sh -c "CLASSPATH=/data/loca
   console.log('transitions asked for:', log.split('\n').filter((line) => /type = CLOSE|type=CLOSE|Queueing/.test(line)).length)
   console.log(log.split('\n').filter((line) => /Queueing|onTransitionReady|FATAL/.test(line)).slice(0, 6).join('\n'))
 }
-const count = new Map<string, { all: number; black: number }>()
+const count = new Map<string, { all: number; black: number; area: number; starts: number; left: number }>()
+const kept = new Set<number>()
 const until = Date.now() + MINUTES * 60_000
 let round = 0
 let load: ReturnType<typeof Bun.spawn>[] = []
@@ -307,7 +308,8 @@ while (Date.now() < until) {
   for (const one of load) one.kill()
   load = []
   await loud
-  const restarted = (await dev('logcat -d')).includes('torq_restart')
+  const log = await dev('logcat -d')
+  const restarted = log.includes('torq_restart')
   let png = await picture()
   // A slow start is not a black window.
   for (let look = 0; look < 4 && png.length < good * 0.7; look++) {
@@ -315,16 +317,34 @@ while (Date.now() < until) {
     png = await picture()
   }
   const key = `mode ${mode}${busy ? ', busy' : ''}`
-  const row = count.get(key) ?? { all: 0, black: 0 }
+  const row = count.get(key) ?? { all: 0, black: 0, area: 0, starts: 0, left: 0 }
   count.set(key, row)
   if (!restarted) {
     console.log(`round ${round}: no restart, after ${delay} ms`)
     continue
   }
   row.all++
+  // What went before the black window: Android sent the whole area of the apps to the back.
+  if (/DefaultTaskDisplayArea[^{}]*\}\} m=TO_BACK/.test(log)) row.area++
+  // One start by this script and one by the restart.
+  const starts = log.split('\n').filter((line) => new RegExp(`Start proc \\d+:${APP}/`).test(line)).length
+  if (starts !== 2) {
+    row.starts++
+    console.log(`round ${round}, ${key}: ${starts} starts of the app`)
+  }
+  const left = (await dev('dumpsys activity activities')).split('\n').filter((line) => /\* Hist .*TorqRestart/.test(line))
+  if (left.length > 0) {
+    row.left++
+    console.log(`round ${round}, ${key}: left behind: ${left[0]!.trim()}`)
+  }
   if (png.length >= good * 0.7) {
     await dev('pkill -INT screenrecord')
     await recording
+    // One film of each way, to look at.
+    if (!busy && delay > 1200 && !kept.has(mode)) {
+      kept.add(mode)
+      await raw(['pull', '/sdcard/spike.mp4', join(RESULTS, `good-mode${mode}.mp4`)])
+    }
     continue
   }
   row.black++
@@ -361,6 +381,9 @@ while (Date.now() < until) {
     console.log('  closed, then opened:', (await picture()).length >= good * 0.7 ? 'drawn' : 'still black')
   }
 }
-for (const [key, row] of count) console.log(`RESULT ${key}: ${row.black} black of ${row.all}`)
+for (const [key, row] of count) 
+  console.log(
+    `RESULT ${key}: ${row.black} black of ${row.all}; sent to the back ${row.area}, wrong starts ${row.starts}, left behind ${row.left}`,
+  )
 await emulator.stop()
 process.exit(0)
