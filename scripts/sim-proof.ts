@@ -13,6 +13,7 @@
  * `--work` (default `<tmp>/torq-sim-proof-<framework>`) holds the app, `logs/`, and `results/` with a folder per check
  * and `results.json`. Each run makes the app anew.
  */
+import { existsSync } from 'node:fs'
 import { mkdir, readdir, rm, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -351,11 +352,46 @@ async function check(one: Case, n: number): Promise<void> {
   }
 }
 
+/**
+ * The publish guard, with the real bundlers: `publish --require-check` accepts the code that G1 checked and refuses other
+ * code. This app never ran `torq deploy`, so the accepted publish ends for want of an admin token, which it reads after
+ * the guard, and nothing is ever sent.
+ */
+async function guard(): Promise<void> {
+  const passed = join(RESULTS, 'G1-1', 'result.json')
+  if (!existsSync(passed) || !rows.some((row) => row.id === 'G1' && row.right)) return
+  const cases: [string, ProofCode, string, (said: string) => boolean][] = [
+    ['P1', ok, 'lets the checked code through', (said) => said.includes('no admin token')],
+    ['P2', broken('throw-on-render'), 'refuses other code', (said) => said.includes('code hash: checked')],
+  ]
+  for (const [id, code, what, right] of cases) {
+    await app.write(code)
+    const started = Date.now()
+    const args = ['publish', '--platform', 'android', '--require-check', passed]
+    const ran = await run(`${id} publish`, [app.torq, ...args], app.root)
+    const said = (ran.out + ran.err).trim()
+    const good = ran.code !== 0 && right(said)
+    rows.push({
+      id,
+      what: `publish --require-check ${what}`,
+      want: what,
+      got: good ? 'as expected' : said.slice(-300).replaceAll('\n', ' '),
+      right: good,
+      passed: good,
+      seconds: Math.round((Date.now() - started) / 1000),
+      timings: null,
+    })
+    console.log(`${good ? 'ok  ' : 'WRONG'} ${id}: ${said.slice(-800)}`)
+  }
+  await writeFile(join(RESULTS, 'results.json'), `${JSON.stringify(rows, null, 2)}\n`)
+}
+
 try {
   for (const one of plan) for (let n = 1; n <= one.times; n++) await check(one, n)
 } finally {
   await stopOwn()
 }
+if (values.cases === undefined) await guard()
 const left = (await running()).filter((name) => !before.includes(name))
 if (left.length > 0) throw new Error(`torq sim stop left ${left.join(', ')}`)
 

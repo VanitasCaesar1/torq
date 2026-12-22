@@ -91,11 +91,33 @@ A failed one leaves the result `healthy` and makes the exit code 5. `looks` and 
 TORQ_EXPERIMENTAL_SIM=1 torq sim check --then "maestro test flows/"
 ```
 
-The command gets `ANDROID_SERIAL` and `TORQ_SIM_RESULT`, the path of `result.json`, and none of your other `TORQ_` variables. When it fails, the check exits with 5. While it runs, `then.exitCode` in that file is `null` and `exitCode` is 5, so a check that is stopped half way lets nothing through.
+The command gets `ANDROID_SERIAL` and `TORQ_SIM_RESULT`, the path of `result.json`, and none of your other `TORQ_` variables. When it fails, the check exits with 5. While it runs, `then.exitCode` in that file is `null` and `torq publish --require-check` refuses the file, so a check that is stopped half way lets nothing through.
 
 ### On a phone
 
 Turn on USB debugging, unlock the phone and pass its serial. The app gets every permission it asks for, and the screen stays on during the check. When the check ends, Torq removes the sim build and puts the setting back. If you stop a check yourself, the next check on that phone does it. Only one check at a time can use a phone or a running emulator.
+
+## Publish only what passed
+
+Give `torq publish` the result of a check, and it publishes only when that check passed and was of the update it is about to publish.
+
+```sh
+TORQ_EXPERIMENTAL_SIM=1 torq sim check --serial emulator-5554 --out check
+TORQ_EXPERIMENTAL_SIM=1 torq publish --require-check check/result.json
+```
+
+The check must be healthy with exit code 0, and its app id, JavaScript, assets and framework id must be those of the Android update being published. Otherwise Torq names each difference and publishes nothing. It builds the Android update first and compares it before it reads your signing key or asks your server anything.
+
+| With | What happens |
+| --- | --- |
+| `--platform all` | Android is checked. Torq says that iOS was not, and publishes both. |
+| `--platform ios` | Refused: a check covers Android only. |
+| `--force` | It does not pass the check. To publish unchecked, leave `--require-check` out. |
+| `--check`, `--dry-run` | An error: neither publishes. |
+| `--no-assets` | Works, when the check had it too. |
+| `--stopped`, `--rollout`, `--ramp` | As without it. |
+
+This guards against mistakes, such as a change made after the check. It is not a security control: whoever can publish can also edit the file.
 
 ## The sim build
 

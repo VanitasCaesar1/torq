@@ -102,13 +102,14 @@ export async function runCli(argv: string[], context: Context, deps: CliDeps = r
       return 0
     }
     // Sims are built behind a switch until their last pull request (docs/designs/simulators.md, SD12).
-    const parsed = parseCommand(argv, { experimental: context.env.TORQ_EXPERIMENTAL_SIM === '1' })
+    const experimental = context.env.TORQ_EXPERIMENTAL_SIM === '1'
+    const parsed = parseCommand(argv, { experimental })
     if (parsed.command === null) {
       ctx.out(topLevelHelp())
       return 0
     }
     if (parsed.help) {
-      ctx.out(commandHelp(parsed.command, parsed.subcommand))
+      ctx.out(commandHelp(parsed.command, parsed.subcommand, { experimental }))
       return 0
     }
     switch (parsed.command) {
