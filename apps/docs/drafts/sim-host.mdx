@@ -174,9 +174,9 @@ It makes or reuses the sim build, or takes the one you pass with `--build <dir>`
 
 | Option | What it does |
 | --- | --- |
-| `--print` | Prints the link and opens no browser, so you can open it on another device, such as your phone. |
+| `--print` | Prints the link and opens no browser, for example when your default browser can't be used. With a host saved by its `https` address, you can open that link on another device, such as your phone. |
 
-The link works once, within 10 minutes. The browser that opened it can come back to the page until the session ends, and can open the report for a day after that. `open` needs a `person` token.
+The link works once, within 10 minutes. Whoever opens it first has control, so Torq hides it from other accounts on your computer. On Linux that takes a file in `.torq/sim/` that only you can read, which Torq deletes after two minutes. The browser that opened it can come back to the page until the session ends, and can open the report for a day after that. `open` needs a [`person` token](#tokens). The one `add` made over SSH is one.
 
 Over SSH the link starts with `http://127.0.0.1` and works on your computer only. A phone needs a host with [an address of its own](#with-a-domain).
 
