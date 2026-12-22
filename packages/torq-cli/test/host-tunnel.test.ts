@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 import type { EventEmitter } from 'node:events'
-import { existsSync, readdirSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { connect, createServer } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -9,6 +9,7 @@ import { accepts, holdPort, socketFolder } from '../src/sim/host/forward'
 import { saveHost } from '../src/sim/host/hosts'
 import {
   dropSession,
+  endTunnel,
   keepTunnel,
   listTunnels,
   openTunnel,
@@ -516,6 +517,51 @@ describe('the tunnel that stays', () => {
     expect(await listTunnels(root, on.deps)).toEqual([])
     expect(on.ssh[0]?.running).toBe(false)
     expect(on.table.get(record?.pid as number)).toBe('someone else')
+  })
+
+  test('commands at the same moment lose no session of each other', async () => {
+    const on = world()
+    const root = await app()
+    const ids = ['aaaa', 'bbbb', 'cccc', 'dddd', 'eeee', 'ffff']
+    on.sessions = ids.map((id) => ({ id, state: 'open' }))
+    const urls = await Promise.all(ids.map((id) => keep(on, root, id)))
+    expect(new Set(urls).size).toBe(1)
+    const [record] = await listTunnels(root, on.deps)
+    expect([...(record?.sessions ?? [])].sort()).toEqual(ids)
+    // Its last session goes while another comes: that one gets a tunnel that works, this or a new one.
+    for (let round = 0; round < 5; round++) {
+      await Promise.all(ids.slice(1).map((id) => dropSession(root, 'vps', id, on.deps)))
+      const [url] = await Promise.all([keep(on, root, 'bbbb'), dropSession(root, 'vps', 'aaaa', on.deps)])
+      expect((await fetch(`${url}/v1/health`)).ok).toBe(true)
+      expect((await listTunnels(root, on.deps))[0]?.sessions).toEqual(['bbbb'])
+      await keep(on, root, 'aaaa')
+    }
+    await endTunnel(root, 'vps', on.deps)
+    expect(readdirSync(join(root, '.torq/sim/tunnels'))).toEqual([])
+  })
+
+  test('a session that comes as the last one ends keeps the tunnel, or gets a new one', async () => {
+    const on = world()
+    const root = await app()
+    const file = join(root, '.torq/sim/tunnels/vps.json')
+    on.sessions = [{ id: 'aaaa', state: 'ended' }]
+    await keep(on, root, 'aaaa')
+    // The keeper has heard that all have ended, and looks at its record once more. The command is already past that.
+    const lock = file.replace('.json', '.lock')
+    writeFileSync(lock, JSON.stringify({ pid: process.pid, start: 'torq' }))
+    on.scale = 100
+    await until(() => on.asked > 0)
+    on.scale = 1
+    await Bun.sleep(20)
+    expect((await listTunnels(root, on.deps))[0]?.sessions).toEqual(['aaaa'])
+    writeFileSync(file, readFileSync(file, 'utf8').replace('["aaaa"]', '["aaaa","bbbb"]'))
+    on.sessions.push({ id: 'bbbb', state: 'open' })
+    await rm(lock)
+    on.scale = 100
+    const { asked } = on
+    await until(() => on.asked > asked + 1)
+    expect((await listTunnels(root, on.deps))[0]?.sessions).toEqual(['aaaa', 'bbbb'])
+    await endTunnel(root, 'vps', on.deps)
   })
 
   test('says what to do when no tunnel stays, and leaves no record', async () => {

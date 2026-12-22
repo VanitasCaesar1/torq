@@ -2,7 +2,7 @@
 // docs/designs/sim-host.md, "Commands"). A command ends its own. `check --keep` leaves one behind for each host: a
 // process of Torq's that holds the port and `ssh`, starts `ssh` again when it ends, and stops when the sessions that
 // need it have ended. Its record in `.torq/sim/tunnels/` names it by pid and start time, so a killed one is cleaned up
-// and a reused pid is not mistaken for it.
+// and a reused pid is not mistaken for it. Commands and the process change a record under its lock (lock.ts).
 import { existsSync } from 'node:fs'
 import { link, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
@@ -13,6 +13,7 @@ import { processStart as linuxProcessStart } from '../emulator'
 import { HostClient } from './client'
 import { accepts, holdPort, socketFolder, type Front } from './forward'
 import { checkTarget, findHost, SESSION_ID, writePrivate } from './hosts'
+import { withLock } from './lock'
 import { GATE_PORT } from './protocol'
 
 type Env = Record<string, string | undefined>
@@ -32,6 +33,8 @@ const AGAIN_MS = [1000, 2000, 5000, 15_000, 60_000]
 const FIRST_TRIES = 3
 /** How long the process that was just started has to find its record. */
 const RECORD_MS = 10_000
+/** How often a command looks for a tunnel or starts one, when the one it found ended meanwhile. */
+const ROUNDS = 5
 
 export interface SshProcess {
   pid: number
@@ -318,6 +321,12 @@ const tunnelsDir = (root: string): string => join(root, '.torq', 'sim', 'tunnels
 const recordFile = (root: string, host: string): string => join(tunnelsDir(root), `${host}.json`)
 /** The keeper's `ssh`, which lives on when the keeper is killed. Only the keeper writes it. */
 const sshFile = (file: string): string => file.replace(/\.json$/, '.ssh')
+/**
+ * Runs `run` while no other command or keeper changes the record. A record is read and written, or removed, only under
+ * its lock: two commands would lose each other's session, and a keeper would end under a session just added.
+ */
+const locked = <T>(file: string, deps: TunnelDeps, run: () => Promise<T>): Promise<T> =>
+  withLock(file.replace(/\.json$/, '.lock'), deps, run)
 
 async function readRecord(file: string): Promise<TunnelRecord | null> {
   try {
@@ -355,22 +364,21 @@ async function create(file: string, record: TunnelRecord): Promise<boolean> {
   }
 }
 
-const running = async (pid: number, start: string, deps: TunnelDeps): Promise<boolean> =>
+const running = async ({ pid, start }: { pid: number; start: string }, deps: TunnelDeps): Promise<boolean> =>
   (await deps.processStart(pid)) === start
 
 /**
- * Ends the record's processes that still run, and removes its files. Files that now name another process are that one's:
- * two commands may keep a tunnel to a host at once, and the later one's record stays.
+ * Ends the record's processes that still run, and removes its files. Called under the lock. Files that now name another
+ * process are that one's, and stay.
  */
 async function remove(file: string, record: TunnelRecord | null, deps: TunnelDeps): Promise<void> {
-  if (record !== null && record.pid !== deps.pid && (await running(record.pid, record.start, deps)))
-    deps.kill(record.pid)
+  if (record !== null && record.pid !== deps.pid && (await running(record, deps))) deps.kill(record.pid)
   const held = await readRecord(file)
   if (held !== null && held.pid !== record?.pid) return
   const ssh = await readFile(sshFile(file), 'utf8')
     .then((text) => JSON.parse(text) as { pid: number; start: string })
     .catch(() => null)
-  if (ssh !== null && ssh.pid > 1 && (await running(ssh.pid, ssh.start, deps))) deps.kill(ssh.pid)
+  if (ssh !== null && ssh.pid > 1 && (await running(ssh, deps))) deps.kill(ssh.pid)
   await rm(sshFile(file), { force: true })
   await rm(file, { force: true })
 }
@@ -382,8 +390,13 @@ export async function listTunnels(root: string, deps: TunnelDeps = realTunnelDep
   for (const name of names.filter((item) => item.endsWith('.json')).sort()) {
     const file = join(tunnelsDir(root), name)
     const record = await readRecord(file)
-    if (record !== null && (await running(record.pid, record.start, deps))) found.push(record)
-    else await remove(file, record, deps)
+    if (record !== null && (await running(record, deps))) found.push(record)
+    else
+      await locked(file, deps, async () => {
+        // Another command may have cleaned up, and started one of its own.
+        const now = await readRecord(file)
+        if (now === null || !(await running(now, deps))) await remove(file, now, deps)
+      })
   }
   return found
 }
@@ -404,32 +417,55 @@ async function comesUp(
     const record = await readRecord(file)
     if (record?.pid === keeper.pid && record.start === keeper.start && record.port > 0)
       if (!healthy || (await deps.healthy(`http://127.0.0.1:${record.port}`))) return record
-    if (deps.now() >= until || !(await running(keeper.pid, keeper.start, deps))) return null
+    if (deps.now() >= until || !(await running(keeper, deps))) return null
     await deps.sleep(READY_POLL_MS)
   }
 }
 
-/** Keeps a tunnel to the host until the session has ended: the one that is there, or a new one. Returns its address. */
-export async function keepTunnel(
-  input: { root: string; host: string; target: string; session: string; env: Env },
-  deps: TunnelDeps = realTunnelDeps,
-): Promise<string> {
-  const { root, host, target, session, env } = input
-  const file = recordFile(root, host)
-  const down = () =>
-    new CliError(`the tunnel to ${target} is down and did not come back. It is still tried: run this again`)
-  const there = (await listTunnels(root, deps)).find((record) => record.host === host)
-  if (there?.target === target) {
-    // One that another command has just started has no port yet, and writes it over whatever is saved now.
-    const held = await comesUp(file, there, deps, false)
-    if (held === null) throw down()
-    await save(file, { ...held, sessions: [...new Set([...held.sessions, session])] })
-    // Its `ssh` may be away: a laptop slept, or changed its network.
-    if ((await comesUp(file, there, deps, true)) === null) throw down()
-    return `http://127.0.0.1:${held.port}`
-  }
-  if (there !== undefined) await remove(file, there, deps)
+interface Kept {
+  root: string
+  host: string
+  target: string
+  session: string
+  env: Env
+}
 
+/** Keeps a tunnel to the host until the session has ended: the one that is there, or a new one. Returns its address. */
+export async function keepTunnel(input: Kept, deps: TunnelDeps = realTunnelDeps): Promise<string> {
+  const file = recordFile(input.root, input.host)
+  for (let round = 0; round < ROUNDS; round++) {
+    const there = (await listTunnels(input.root, deps)).find((record) => record.host === input.host)
+    if (there !== undefined && there.target !== input.target) await locked(file, deps, () => remove(file, there, deps))
+    const url = await (there?.target === input.target
+      ? joinTunnel(file, there, input, deps)
+      : beginTunnel(file, input, deps))
+    if (url !== null) return url
+  }
+  throw new CliError(`the tunnel to ${input.target} ended each time. Run this again`)
+}
+
+/** Adds the session to the tunnel that is there. Null when that one has ended meanwhile. */
+async function joinTunnel(file: string, there: TunnelRecord, input: Kept, deps: TunnelDeps): Promise<string | null> {
+  const down = async () => {
+    if (!(await running(there, deps))) return null
+    throw new CliError(`the tunnel to ${input.target} is down and did not come back. It is still tried: run this again`)
+  }
+  // One that another command has just started has no port yet.
+  if ((await comesUp(file, there, deps, false)) === null) return down()
+  const held = await locked(file, deps, async () => {
+    const now = await readRecord(file)
+    if (now?.pid !== there.pid || !(await running(there, deps))) return null
+    await save(file, { ...now, sessions: [...new Set([...now.sessions, input.session])] })
+    return now
+  })
+  if (held === null) return null
+  // Its `ssh` may be away: a laptop slept, or changed its network.
+  return (await comesUp(file, there, deps, true)) === null ? down() : `http://127.0.0.1:${held.port}`
+}
+
+/** Starts the process that holds a new tunnel. Null when another command was first: that one's is used then. */
+async function beginTunnel(file: string, input: Kept, deps: TunnelDeps): Promise<string | null> {
+  const { root, host, target, session, env } = input
   const child = deps.keeper(file, env)
   const start = await deps.processStart(child.pid)
   const failed = new CliError(
@@ -440,18 +476,18 @@ export async function keepTunnel(
     ...{ v: 1, root, host, target, port: 0, sessions: [session] },
     ...{ pid: child.pid, start, startedAt: deps.now() },
   }
-  // Another command was first: a keeper whose record was taken would give up a port that may be handed out.
-  if (!(await create(file, record))) {
-    deps.kill(child.pid)
-    return keepTunnel(input, deps)
+  let first = false
+  try {
+    first = await locked(file, deps, () => create(file, record))
+  } finally {
+    if (!first) deps.kill(child.pid)
   }
+  if (!first) return null
   child.unref()
   const up = await comesUp(file, record, deps, true)
-  if (up === null) {
-    await remove(file, record, deps)
-    throw failed
-  }
-  return `http://127.0.0.1:${up.port}`
+  if (up !== null) return `http://127.0.0.1:${up.port}`
+  await locked(file, deps, () => remove(file, record, deps))
+  throw failed
 }
 
 /** Takes a session off the host's tunnel, and ends the tunnel with its last one. */
@@ -461,16 +497,20 @@ export async function dropSession(
   session: string,
   deps: TunnelDeps = realTunnelDeps,
 ): Promise<void> {
-  const record = (await listTunnels(root, deps)).find((item) => item.host === host)
-  if (record === undefined) return
-  const sessions = record.sessions.filter((id) => id !== session)
-  if (sessions.length === 0) await remove(recordFile(root, host), record, deps)
-  else await save(recordFile(root, host), { ...record, sessions })
+  const file = recordFile(root, host)
+  if (!existsSync(file)) return
+  await locked(file, deps, async () => {
+    const record = await readRecord(file)
+    const sessions = record?.sessions.filter((id) => id !== session) ?? []
+    if (record !== null && sessions.length > 0 && (await running(record, deps)))
+      await save(file, { ...record, sessions })
+    else await remove(file, record, deps)
+  })
 }
 
 export async function endTunnel(root: string, host: string, deps: TunnelDeps = realTunnelDeps): Promise<void> {
   const file = recordFile(root, host)
-  await remove(file, await readRecord(file), deps)
+  if (existsSync(file)) await locked(file, deps, async () => remove(file, await readRecord(file), deps))
 }
 
 /** Whether every session the record names has ended. The gate's list is asked once. */
@@ -485,7 +525,7 @@ async function allEnded(record: TunnelRecord, client: HostClient): Promise<boole
   }
 }
 
-/** The process that stays. It only reads its record, which the commands change, and ends when that is taken away. */
+/** The process that stays. It ends when its record is taken away. */
 export async function runKeeper(file: string, env: Env, deps: TunnelDeps = realTunnelDeps): Promise<void> {
   const mine = async () => {
     const record = await readRecord(file)
@@ -515,10 +555,13 @@ export async function runKeeper(file: string, env: Env, deps: TunnelDeps = realT
   let asked = deps.now()
   const off = onEnd(() => ssh?.kill(), deps)
   try {
-    // The one write of the port. Commands leave a record without one alone.
-    const unbound = await mine()
-    if (unbound === null) return
-    await save(file, { ...unbound, port: front.port })
+    // The one write of the port. Commands wait for it before they add a session.
+    const bound = await locked(file, deps, async () => {
+      const unbound = await mine()
+      if (unbound !== null) await save(file, { ...unbound, port: front.port })
+      return unbound !== null
+    })
+    if (!bound) return
     for (;;) {
       if (ssh !== null && ssh.exit !== null && retryAt === null) {
         failed = up ? 0 : failed + 1
@@ -530,8 +573,9 @@ export async function runKeeper(file: string, env: Env, deps: TunnelDeps = realT
       if (ssh === null || (retryAt !== null && deps.now() >= retryAt)) {
         retryAt = null
         ssh = startSsh(record.target, env, deps, front, true)
-        const start = await deps.processStart(ssh.pid)
-        if (start !== null) await writePrivate(sshFile(file), JSON.stringify({ pid: ssh.pid, start }))
+        const { pid } = ssh
+        const start = await deps.processStart(pid)
+        if (start !== null) await writePrivate(sshFile(file), JSON.stringify({ pid, start }))
       }
       await deps.sleep(KEEP_POLL_MS)
       record = await mine()
@@ -543,15 +587,21 @@ export async function runKeeper(file: string, env: Env, deps: TunnelDeps = realT
       // Nothing is asked while no `ssh` runs: the connection would only be closed.
       if (up && ssh.exit === null && deps.now() - asked >= ASK_MS) {
         asked = deps.now()
+        const names = record.sessions.join()
         const ended = await allEnded(record, client).catch(() => null)
         if (ended !== null) answered = deps.now()
-        // A command may have added a session while the gate was asked.
-        const now = await mine()
-        if (ended === true && now?.sessions.join() === record.sessions.join()) break
+        // The record stays when a command added a session while the gate was asked. One that comes later finds none.
+        const over = async () => {
+          const now = await mine()
+          if (now !== null && now.sessions.join() !== names) return false
+          await remove(file, now, deps)
+          return true
+        }
+        if (ended === true && (await locked(file, deps, over).catch(() => false))) return
       }
       if (deps.now() - answered >= SILENT_MS) break
     }
-    await remove(file, record, deps)
+    await locked(file, deps, async () => remove(file, await mine(), deps))
   } finally {
     off()
     ssh?.kill()
