@@ -87,13 +87,31 @@ export function measure(dist: string): { problems: string[]; lines: string[] } {
   return { problems, lines }
 }
 
+/**
+ * The live page of a sim host (docs/designs/sim-host.md, "The live page"): at most 250 KB of gzipped JavaScript. Its
+ * index.html names every script it loads, so no manifest is needed.
+ */
+export function measureSim(dist: string): { problems: string[]; lines: string[] } {
+  const html = readFileSync(join(dist, 'index.html'), 'utf8')
+  const scripts = [...html.matchAll(/<(?:script[^>]+src|link[^>]+rel="modulepreload"[^>]+href)="\/([^"]+\.js)"/g)]
+  const total = scripts.reduce((sum, match) => sum + gzipSize(join(dist, match[1]!)), 0)
+  const lines = [`${'the live sim page'.padEnd(30)} ${kb(total)} of ${kb(JS_LIMIT)} gzipped JavaScript`]
+  const problems =
+    total > JS_LIMIT ? [`the live sim page: ${kb(total)} of JavaScript is over ${kb(JS_LIMIT)}`] : ([] as string[])
+  return { problems, lines }
+}
+
 if (import.meta.main) {
   const dist = join(import.meta.dir, '../dist')
-  if (!existsSync(join(dist, '.vite/manifest.json'))) {
-    console.error('budget: dist/.vite/manifest.json is missing. Run `bun run build` first.')
+  const sim = join(import.meta.dir, '../dist-sim')
+  if (!existsSync(join(dist, '.vite/manifest.json')) || !existsSync(join(sim, 'index.html'))) {
+    console.error('budget: dist or dist-sim is missing. Run `bun run build` first.')
     process.exit(1)
   }
-  const { problems, lines } = measure(dist)
+  const built = measure(dist)
+  const live = measureSim(sim)
+  const problems = [...built.problems, ...live.problems]
+  const lines = [...built.lines, ...live.lines]
   for (const line of lines) console.log(line)
   if (problems.length > 0) {
     console.error(`budget: ${problems.length} problem(s)`)
