@@ -667,6 +667,31 @@ async function staysOut(typist: Typist): Promise<string[]> {
   return problems
 }
 
+/** What Android and its keyboard show of a clipboard would put what was pasted into the recording. */
+async function showsNoPreview(typist: Typist): Promise<string[]> {
+  // It does not end in a word: the keyboard makes suggestions for the word before the cursor, which is no clipboard.
+  const text = 'zebrä is here, '
+  await freshNote(typist)
+  await typist.paste(text)
+  const got = await noteAfter(text)
+  // It takes some seconds to come up on this machine, and then stays for 6.
+  await Bun.sleep(2500)
+  const windows = await sh('the windows', adb('shell', 'dumpsys', 'window', 'windows'), { cwd: HOST })
+  const shown = await sh('what all windows show', adb('exec-out', 'uiautomator', 'dump', '--windows', '/dev/tty'), {
+    cwd: HOST,
+  })
+  const keyboard = [...shown.matchAll(/<node [^>]*>/g)]
+    .map(([node]) => node)
+    .filter((node) => node.includes('inputmethod'))
+  const problems: string[] = []
+  if (got.start !== text) problems.push(`the paste before the look at the windows: ${brief(got)}`)
+  if (!windows.includes('com.helloworld')) problems.push('Android did not list its windows')
+  if (windows.includes('ClipboardOverlay')) problems.push('Android shows the clipboard over the app')
+  if (keyboard.length === 0) problems.push('the keyboard was not seen')
+  if (keyboard.some((node) => node.includes('zebr'))) problems.push('the keyboard shows what was pasted')
+  return problems
+}
+
 async function typesText(client: HostClient, session: string): Promise<Outcome> {
   const drive = await client.link(session, { kind: 'p', for: null })
   const typist = await openTypist({ drive, launch: { channel: 'chrome' } })
@@ -674,10 +699,14 @@ async function typesText(client: HostClient, session: string): Promise<Outcome> 
     await typist.takeOver()
     const problems: string[] = []
     for (const one of TEXTS) problems.push(...(await arrives(typist, one)))
+    problems.push(...(await showsNoPreview(typist)))
     problems.push(...(await staysOut(typist)))
     await freshNote(typist)
     await typist.handBack()
-    return { got: `${TEXTS.length} texts arrived whole, and none after handing back`, problems }
+    return {
+      got: `${TEXTS.length} texts arrived whole, no preview of a paste, and nothing after handing back`,
+      problems,
+    }
   } finally {
     await typist.close()
   }
