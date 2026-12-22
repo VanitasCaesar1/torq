@@ -50,6 +50,8 @@ describe('what a person does', () => {
       { t: 'key', key: 'enter' },
       { t: 'text', text: 'b' },
     ])
+    // On a phone a paste is one text, whose new lines press nothing: an Enter for each would send a message for each.
+    expect(typed(`${KEPT}a\r\nb\n`, true)).toEqual([{ t: 'text', text: 'a\nb\n' }])
     const long = typed(`${KEPT}${'a'.repeat(299)}😀${'b'.repeat(100)}`)
     expect(long.map((message) => (message.t === 'text' ? message.text.length : 0))).toEqual([299, 102])
     for (const message of long) expect(parsePageMessage(JSON.stringify(message))).toEqual(message)
