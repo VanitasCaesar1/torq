@@ -55,7 +55,6 @@ const BLOCKED = ['168.63.129.16', '1.0.0.1']
 // machine, and the CLI is told so by taking the variable away.
 const env: Record<string, string | undefined> = {
   ...process.env,
-  TORQ_EXPERIMENTAL_SIM: '1',
   GITHUB_ACTIONS: undefined,
   COMPOSE_PROJECT_NAME: PROJECT,
 }

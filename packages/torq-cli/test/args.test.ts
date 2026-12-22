@@ -5,38 +5,24 @@ import { runRollout } from '../src/commands/rollout'
 import { CliError } from '../src/errors'
 import { makeContext } from './helpers'
 
-describe('the hidden sim group', () => {
-  const unknown = (name: string) => `unknown command "${name}". Run \`torq --help\``
-
-  test.each([
-    [['sim']],
-    [['sim', 'build']],
-    [['sim', '--help']],
-    [['help', 'sim']],
-    [['sim', 'build', '--key-only']],
-    [['sim', 'nonsense']],
-  ])('without the switch %p answers as an unknown command does', (argv) => {
-    expect(() => parseCommand(argv)).toThrow(unknown('sim'))
-    expect(() => parseCommand(argv.map((word) => (word === 'sim' ? 'simx' : word)))).toThrow(unknown('simx'))
+describe('the sim group', () => {
+  test('both are in the list of commands', () => {
+    expect(topLevelHelp()).toMatch(/^ {2}sim {2}/m)
+    expect(topLevelHelp()).toMatch(/^ {2}sim-host {2}/m)
   })
 
-  test('it is not in the list of commands', () => {
-    expect(topLevelHelp()).not.toMatch(/\bsim\b/)
-  })
-
-  test('with the switch it parses', () => {
-    const on = { experimental: true }
-    expect(parseCommand(['sim', 'build', '--abi', 'arm64-v8a', '--out', 'x', '--key-only'], on)).toMatchObject({
+  test('it parses', () => {
+    expect(parseCommand(['sim', 'build', '--abi', 'arm64-v8a', '--out', 'x', '--key-only'])).toMatchObject({
       command: 'sim',
       subcommand: 'build',
       values: { abi: 'arm64-v8a', out: 'x', 'key-only': true },
     })
-    expect(parseCommand(['sim', 'check', '--serial', 'emulator-5554', '--json'], on)).toMatchObject({
+    expect(parseCommand(['sim', 'check', '--serial', 'emulator-5554', '--json'])).toMatchObject({
       subcommand: 'check',
       values: { serial: 'emulator-5554', json: true },
     })
-    expect(() => parseCommand(['sim', 'dance'], on)).toThrow(/unknown subcommand "dance"/)
-    expect(() => parseCommand(['sim', 'build', '--serial', 'x'], on)).toThrow(/Usage: torq sim build/)
+    expect(() => parseCommand(['sim', 'dance'])).toThrow(/unknown subcommand "dance"/)
+    expect(() => parseCommand(['sim', 'build', '--serial', 'x'])).toThrow(/Usage: torq sim build/)
     expect(commandHelp('sim', 'build')).toContain('--key-only')
   })
 })
@@ -356,14 +342,7 @@ describe('Ship commands', () => {
 })
 
 describe('the sim host commands', () => {
-  const on = { experimental: true }
-
-  test('sim-host is hidden like sim', () => {
-    expect(() => parseCommand(['sim-host', 'list'])).toThrow(/unknown command "sim-host"/)
-    expect(topLevelHelp()).not.toContain('sim-host')
-  })
-
-  test('parse with the switch', () => {
+  test('parse', () => {
     const cases: [string[], object][] = [
       [['sim-host', 'init', '--domain', 'sims.example.com', '--out', 'x'], { subcommand: 'init' }],
       [['sim-host', 'add', 'vps', 'me@server', '--dir', 'sims'], { positionals: ['vps', 'me@server'] }],
@@ -374,12 +353,12 @@ describe('the sim host commands', () => {
       [['sim', 'stop', 'vps/7f3k', '--force'], { values: { force: true } }],
       [['sim', 'doctor', '--host', 'vps'], { values: { host: 'vps' } }],
     ]
-    for (const [argv, expected] of cases) expect(parseCommand(argv, on)).toMatchObject(expected)
+    for (const [argv, expected] of cases) expect(parseCommand(argv)).toMatchObject(expected)
   })
 
   test('every command and option has help', () => {
     for (const sub of ['init', 'add', 'remove', 'list', 'token']) {
-      const help = commandHelp('sim-host', sub, on)
+      const help = commandHelp('sim-host', sub)
       expect(help).toContain(`torq sim-host ${sub}`)
       for (const flag of help.match(/--[a-z-]+/g) ?? []) expect(help).toContain(flag)
     }
