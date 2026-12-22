@@ -16,6 +16,7 @@ import {
   realTunnelDeps,
   runKeeper,
   sshArgs,
+  sweepFolders,
   type TunnelDeps,
 } from '../src/sim/host/tunnel'
 import { makeApp } from './helpers'
@@ -160,6 +161,8 @@ function world(): World {
       made.table.delete(of)
       made.ssh.find((one) => one.pid === of)?.end(143)
     },
+    own: async () => {},
+    sweep: async () => {},
     fetch: globalThis.fetch,
     exit: (code) => void made.exits.push(code),
     sleep: async (ms) => {
@@ -793,6 +796,66 @@ describe('the socket folder', () => {
       made.remove()
     },
   )
+})
+
+describe('what a killed command left', () => {
+  const sleeper = () => {
+    const child = Bun.spawn(['sleep', '60'])
+    stops.push(() => child.kill())
+    return child
+  }
+  /** A folder as `realTunnelDeps.own` marks it, of a process that runs or has ended. */
+  const made = async (base: string, ssh: number, torq?: { pid: number; start: string }) => {
+    const { folder, socket } = socketFolder(base)
+    writeFileSync(socket, '')
+    await realTunnelDeps.own(folder, ssh)
+    const file = join(folder, 'owner')
+    expect(statSync(file).mode & 0o777).toBe(0o600)
+    const said = JSON.parse(readFileSync(file, 'utf8')) as object
+    if (torq !== undefined) writeFileSync(file, JSON.stringify({ ...said, torq }))
+    return folder
+  }
+
+  test('its ssh ends and its folder goes, and those of a command that runs stay', async () => {
+    const base = await mkdtemp(join(tmpdir(), 'torq-sweep-'))
+    const [left, used] = [sleeper(), sleeper()]
+    // The pid is another process's by now.
+    const gone = await made(base, left.pid, { pid: process.pid, start: 'before' })
+    const mine = await made(base, used.pid)
+    // One that does not say whose it is, as one that was made this moment.
+    const fresh = socketFolder(base).folder
+    await sweepFolders(base)
+    expect(await left.exited).not.toBe(0)
+    expect(used.exitCode).toBeNull()
+    expect([gone, mine, fresh].map((folder) => existsSync(folder))).toEqual([false, true, true])
+    await rm(base, { recursive: true })
+  })
+
+  test('a process that has the pid of its ssh by now is left alone', async () => {
+    const base = await mkdtemp(join(tmpdir(), 'torq-sweep-'))
+    const other = sleeper()
+    const folder = await made(base, other.pid, { pid: process.pid, start: 'before' })
+    const file = join(folder, 'owner')
+    const said = JSON.parse(readFileSync(file, 'utf8')) as { ssh: { start: string } }
+    said.ssh.start = 'before'
+    writeFileSync(file, JSON.stringify(said))
+    await sweepFolders(base)
+    expect(existsSync(folder)).toBe(false)
+    await Bun.sleep(50)
+    expect(other.exitCode).toBeNull()
+    await rm(base, { recursive: true })
+  })
+
+  test('is looked for before a tunnel opens, and each ssh is marked', async () => {
+    const on = world()
+    const did: string[] = []
+    on.deps.sweep = async () => void did.push(`sweep, ${on.ssh.length} ssh`)
+    on.deps.own = async (folder, ssh) => void did.push(`own ${folder} ${ssh}`)
+    const tunnel = await openTunnel(TARGET, {}, on.deps)
+    const [ssh] = on.ssh
+    expect(did).toEqual(['sweep, 0 ssh', `own ${dirname(ssh?.socket as string)} ${ssh?.pid}`])
+    tunnel.close()
+  })
 })
 
 describe('the held port', () => {

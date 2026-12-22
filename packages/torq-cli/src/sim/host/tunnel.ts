@@ -11,7 +11,7 @@ import { CliError, HttpError } from '../../errors'
 import { childEnv } from '../../ship/env'
 import { processStart as linuxProcessStart } from '../emulator'
 import { HostClient } from './client'
-import { accepts, holdPort, removeSocketFolder, socketFolder, type Front } from './forward'
+import { accepts, holdPort, ownedFolders, removeSocketFolder, socketFolder, writeOwner, type Front } from './forward'
 import { checkTarget, readHosts, SESSION_ID, writePrivate } from './hosts'
 import { withLock } from './lock'
 import { GATE_PORT } from './protocol'
@@ -54,6 +54,10 @@ export interface TunnelDeps {
   /** When the process started, in a form that differs for another process with the same pid. Null when it is gone. */
   processStart: (pid: number) => Promise<string | null>
   kill: (pid: number) => void
+  /** Says in the folder of an `ssh`'s socket that it is this process's. */
+  own: (folder: string, ssh: number) => Promise<void>
+  /** Ends what processes of Torq's left that were killed. */
+  sweep: () => Promise<void>
   fetch: typeof fetch
   /** Ends this process. */
   exit: (code: number) => void
@@ -112,6 +116,24 @@ function spawnSsh(argv: string[], env: Env, heard: (text: string) => void): SshP
   return { pid: child.pid, exited, kill: () => child.kill() }
 }
 
+const killProcess = (pid: number): void => {
+  try {
+    process.kill(pid, 'SIGTERM')
+  } catch {
+    // It ended first.
+  }
+}
+
+/** A command that got SIGKILL, as from an agent that waits no longer, could not end its `ssh`, which would go on. */
+export async function sweepFolders(base?: string): Promise<void> {
+  for (const { folder, owner } of await ownedFolders(base)) {
+    const [torq, ssh] = await Promise.all([processStart(owner.torq.pid), processStart(owner.ssh.pid)])
+    if (torq === owner.torq.start) continue
+    if (ssh !== null && ssh === owner.ssh.start) killProcess(owner.ssh.pid)
+    removeSocketFolder(folder)
+  }
+}
+
 export const realTunnelDeps: TunnelDeps = {
   ssh: spawnSsh,
   keeper: (file, env) =>
@@ -128,13 +150,13 @@ export const realTunnelDeps: TunnelDeps = {
       () => false,
     ),
   processStart,
-  kill: (pid) => {
-    try {
-      process.kill(pid, 'SIGTERM')
-    } catch {
-      // It ended first.
-    }
+  kill: killProcess,
+  own: async (folder, ssh) => {
+    const [mine, its] = await Promise.all([processStart(process.pid), processStart(ssh)])
+    if (mine === null || its === null) return
+    writeOwner(folder, { torq: { pid: process.pid, start: mine }, ssh: { pid: ssh, start: its } })
   },
+  sweep: () => sweepFolders(),
   fetch: globalThis.fetch,
   exit: (code) => process.exit(code),
   sleep: (ms) => Bun.sleep(ms),
@@ -211,6 +233,8 @@ function startSsh(target: string, env: Env, deps: TunnelDeps, front: Front, batc
     throw error
   }
   state.pid = child.pid
+  // It may have ended by then, and its folder with it.
+  void deps.own(folder, child.pid).catch(() => undefined)
   void child.exited.then((code) => {
     state.exit = code
     remove()
@@ -256,6 +280,7 @@ export interface Tunnel {
 /** Opens a tunnel and waits until the gate answers through it. */
 export async function openTunnel(target: string, env: Env, deps: TunnelDeps = realTunnelDeps): Promise<Tunnel> {
   let ssh: ReturnType<typeof startSsh> | null = null
+  await deps.sweep().catch(() => undefined)
   const front = await holdPort(() => through(ssh))
   const url = `http://127.0.0.1:${front.port}`
   const end = () => ssh?.kill()
