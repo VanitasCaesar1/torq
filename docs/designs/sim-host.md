@@ -1082,6 +1082,17 @@ and the process change a record only under its lock, `.torq/sim/tunnels/<host>.l
 another adds. The lock names its holder by pid and start time, and that of a killed one is taken away. A command that
 does not get the lock in about 5 seconds says so.
 
+On Linux a container or a sandbox (a devcontainer, an agent's bubblewrap) can have the checkout and `/tmp` of the
+machine and pids of its own. From inside, the machine's processes look gone, and a pid may name another one. So what
+names a pid counts only among processes that see each other. The first pid namespace, which has the same number on every
+Linux, uses `.torq/sim/tunnels/`; any other uses a folder in it named after its number, for its records and its locks.
+`owner` names the namespace too, and a command ends nothing of another one. Each has a tunnel of its own to the same
+host, which `torq sim list` shows only there. One that stays ends with the sandbox it was started in, so an address
+from a sandbox that lives for one command ends with that command. A foreign record is not taken for a live one for ever:
+the process that keeps a tunnel touches its folders every minute, and any command removes what a foreign one has not
+touched for 3 days. A session or a host that is removed ends a foreign tunnel within a minute, as that asks the gate and
+reads `hosts.json` itself.
+
 ## Alternatives Considered
 
 ### The slot calls the gate
