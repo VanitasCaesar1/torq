@@ -145,6 +145,21 @@ test('a file that is full is followed by another at the next picture that stands
 })
 
 describe('a problem ends the recording and is told once', () => {
+  test('and what was recorded is finished, also when telling it fails', async () => {
+    const recorder = open({
+      problem() {
+        throw new Error('the tape can not be written')
+      },
+    })
+    recorder.settings(upright.settings)
+    play(recorder, upright.pictures)
+    recorder.settings({ width: 10, height: 10, config: new Uint8Array([1, 2, 3]) })
+    play(recorder, [turned.pictures[0]!])
+    expect(await recorder.end()).toMatchObject([{ name: 'check/video.mp4', offsetMs: 600 }])
+    expect(await read('check/video.mp4')).toMatchObject({ packets: 24 })
+    expect(readVideos(folder)).toMatchObject([{ name: 'check/video.mp4', seconds: expect.any(Number) }])
+  })
+
   test('settings that are not H.264', async () => {
     const recorder = open()
     recorder.settings({ ...upright.settings, config: new Uint8Array([0, 0, 0, 1, 0x68, 1, 2]) })

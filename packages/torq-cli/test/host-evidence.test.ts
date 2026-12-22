@@ -214,8 +214,8 @@ describe('videos and reports', () => {
       { name: 'app.log', size: 7 },
       { name: 'check/report.html', size: 7 },
       { name: 'session/report.html', size: 7 },
-      { name: 'check/video.mp4', size: 7, offsetMs: 400, seconds: 60 },
-      { name: 'session/video-1.mp4', size: 7, offsetMs: 90_000, seconds: 5 },
+      { name: 'check/video.mp4', size: 7, startedAt: '1970-01-01T00:00:00.001Z', offsetMs: 400, seconds: 60 },
+      { name: 'session/video-1.mp4', size: 7, startedAt: '1970-01-01T00:00:00.003Z', offsetMs: 90_000, seconds: 5 },
     ])
     const part = evidence.serve('abcd', 'session/video-1.mp4', 'bytes=0-2')
     expect([part.status, part.headers.get('content-type'), await part.text()]).toEqual([206, 'video/mp4', 'con'])

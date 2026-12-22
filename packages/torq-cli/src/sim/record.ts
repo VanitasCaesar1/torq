@@ -30,6 +30,11 @@ export const ENCODER = { maxFps: 15, maxSize: 1024, bitRate: 2_000_000 }
 
 /** A file that has this much is followed by a new one, so that its index can be made in memory. */
 const MAX_FILE_BYTES = 100 * 1024 * 1024
+/**
+ * Pictures are held in memory until the next one that stands alone, which an encoder sends every 10 seconds. One that
+ * sends none for this long ends its file.
+ */
+const MAX_HELD_BYTES = 32 * 1024 * 1024
 
 /** Shown for the last picture when nothing followed it at once. */
 const MIN_SECONDS = 0.1
@@ -65,8 +70,9 @@ class Mp4 {
   private waiting: Waiting
   private meta: FirstPacket
   private failed: unknown = null
-  /** Of the pictures this file has taken. */
+  /** Of the pictures this file has taken, and of those since the last one that stands alone. */
   taken: number
+  held: number
 
   constructor(
     name: string,
@@ -93,7 +99,7 @@ class Mp4 {
         }),
       ),
     })
-    this.taken = first.data.length
+    this.taken = this.held = first.data.length
     this.output.addVideoTrack(this.source)
     this.file = { name, startedAt: first.arrivedAt, seconds: 0 }
     this.firstUs = first.ptsUs
@@ -116,6 +122,7 @@ class Mp4 {
     if (this.failed !== null) throw this.failed
     this.waiting = next
     this.taken += next.data.length
+    this.held = next.key ? next.data.length : this.held + next.data.length
   }
 
   async close(now: number): Promise<void> {
@@ -171,7 +178,10 @@ export class Mp4Writer {
     // The encoder starts again when the screen turns, with other settings. They hold the size of the pictures.
     const { name: naming = defaultName, maxFileBytes = MAX_FILE_BYTES } = this.options
     const full = this.mp4 !== null && item.key && this.mp4.taken >= maxFileBytes
-    if (this.mp4 !== null && !full && same(this.mp4.config, this.config)) return this.mp4.add(picture)
+    if (this.mp4 !== null && !full && same(this.mp4.config, this.config)) {
+      if (item.key || this.mp4.held + item.data.length <= MAX_HELD_BYTES) return this.mp4.add(picture)
+      return this.closeFile(arrivedAt)
+    }
     if (!item.key) return
     await this.closeFile(arrivedAt)
     if (codecOf(this.config) === null) throw new Error('it has no H.264 settings')

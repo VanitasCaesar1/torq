@@ -23,12 +23,16 @@ export interface LiveData {
   caller: Caller | null
   /** A page of another version of the gate. */
   old: boolean
+  /** A page whose session was deleted. */
+  gone: boolean
   /** False for `?pictures=0`. */
   pictures: boolean
   /** It gets nothing until it has read what waits for it, and then everything again from `hello`. */
   behind: boolean
   /** It gets no picture until it has read what waits for it, and then those since the last one that stands alone. */
   blind: boolean
+  /** The least that waited for it, and since when it has read nothing of that. */
+  stuck: { bytes: number; since: number }
   /** The length of the kept pictures it was sent at once, until it has read them. */
   shown: number
   /** Pings in a row without an answer. */
@@ -45,7 +49,11 @@ export interface LiveData {
 export type Hello = Extract<LiveMessage, { t: 'hello' }>
 
 export interface Live {
-  data: (session: string, caller: Caller | null, options: { pictures: boolean; old: boolean }) => LiveData
+  data: (
+    session: string,
+    caller: Caller | null,
+    options: { pictures: boolean; old: boolean; gone?: boolean },
+  ) => LiveData
   handlers: WebSocketHandler<LiveData>
   /** Sends a message to everyone who may have it: watchers get no log. */
   publish: (session: string, message: LiveMessage) => void
@@ -69,6 +77,10 @@ const BEHIND_BYTES = 1024 * 1024
 /** The pictures kept since the last one that stands alone. Only a faulty slot gets there. */
 const KEPT_BYTES = 8 * 1024 * 1024
 const WATCHERS = 10
+/** One browser's connections, and one token's. Each can have as much waiting as the limits above say. */
+const CONNECTIONS = { view: 3, token: 20 }
+/** One that has read nothing for this long is gone, whatever it answers to a ping. */
+const STUCK_MS = 45_000
 const PING_MS = 15_000
 const DRIVER_PING_MS = 5_000
 const DROPPED_LIMIT = 20
@@ -82,6 +94,9 @@ interface Stream {
 }
 
 type Socket = ServerWebSocket<LiveData>
+
+const idOf = (caller: Caller): string =>
+  caller.kind === 'view' ? `view ${caller.view.id}` : `token ${caller.token.id}`
 
 const isWatcher = ({ caller }: LiveData): boolean => caller?.kind === 'view' && !caller.view.opens
 
@@ -154,16 +169,32 @@ export function openLive(options: {
     fingers.clear()
   }
 
+  /** Closes at once what does not read, whose reason would only wait with the rest. */
+  function shut(socket: Socket, code: number, reason: string): void {
+    if (socket.getBufferedAmount() > 0) socket.terminate()
+    else socket.close(code, reason)
+  }
+
+  /** Whether it has read nothing of what waits for it for too long. */
+  function stuck(socket: Socket): boolean {
+    const { data } = socket
+    const waiting = socket.getBufferedAmount()
+    const { bytes, since } = data.stuck
+    if (waiting === 0 || waiting < bytes) data.stuck = { bytes: waiting, since: options.now() }
+    else data.stuck = { bytes: waiting, since: bytes === 0 ? options.now() : since }
+    return waiting > 0 && options.now() - data.stuck.since >= STUCK_MS
+  }
+
   function drop(socket: Socket): void {
     const at = options.now()
-    socket.data.dropped = [...socket.data.dropped.filter((before) => at - before < 60_000), at]
+    socket.data.dropped = [...socket.data.dropped.filter((before) => Math.abs(at - before) < 60_000), at]
     if (socket.data.dropped.length >= DROPPED_LIMIT) socket.close(1008, 'This connection only reads')
   }
 
   function received(socket: Socket, view: string, message: PageMessage): void {
     const { data } = socket
     const at = options.now()
-    if (at - data.inputs.since >= 1000) data.inputs = { since: at, count: 0 }
+    if (Math.abs(at - data.inputs.since) >= 1000) data.inputs = { since: at, count: 0 }
     // A move that is left out only makes a finger's way coarser. A `down` or an `up` would leave it hanging.
     if (++data.inputs.count > INPUTS_A_SECOND && message.t === 'touch' && message.phase === 'move') return
     if (message.t === 'touch' && message.phase !== 'down' && !data.fingers.has(message.id)) return
@@ -176,10 +207,11 @@ export function openLive(options: {
   }
 
   return {
-    data: (session, caller, { pictures, old }) => ({
-      ...{ session, caller, pictures, old },
+    data: (session, caller, { pictures, old, gone = false }) => ({
+      ...{ session, caller, pictures, old, gone },
       behind: false,
       blind: true,
+      stuck: { bytes: 0, since: options.now() },
       shown: 0,
       unanswered: 0,
       pingedAt: options.now(),
@@ -197,12 +229,14 @@ export function openLive(options: {
         const { session, caller } = data
         // A browser does not learn why a connection was refused. One that was closed says it.
         if (data.old) return socket.close(CLOSE.oldPage, 'Load the page again')
+        if (data.gone) return socket.close(CLOSE.noSession, 'The session was deleted')
         if (caller === null) return socket.close(CLOSE.viewEnded, 'This link has ended')
         const room = rooms.get(session) ?? new Set()
+        const same = [...room].filter((one) => one.data.caller !== null && idOf(one.data.caller) === idOf(caller))
+        // The oldest go: a page that was loaded again has not always closed its own.
+        for (const one of same.slice(0, Math.max(0, same.length + 1 - CONNECTIONS[caller.kind])))
+          shut(one, CLOSE.tooMany, 'This browser has too many connections')
         if (caller.kind === 'view') {
-          const same = [...room].filter(
-            (one) => one.data.caller?.kind === 'view' && one.data.caller.view.id === caller.view.id,
-          )
           if (!caller.view.opens && same.length === 0 && watchers(session) >= WATCHERS)
             return socket.close(CLOSE.tooMany, `${WATCHERS} people are watching already`)
           for (const one of same) lift(one.data)
@@ -291,8 +325,9 @@ export function openLive(options: {
           const { data } = socket
           const { caller } = data
           const drives = caller?.kind === 'view' && options.drives(session, caller.view.id)
-          if (caller === null || !options.good(caller)) socket.close(CLOSE.viewEnded, 'This has ended')
-          else if (options.now() - data.pingedAt >= (drives ? DRIVER_PING_MS : PING_MS)) {
+          if (caller === null || !options.good(caller)) shut(socket, CLOSE.viewEnded, 'This has ended')
+          else if (stuck(socket)) socket.terminate()
+          else if (Math.abs(options.now() - data.pingedAt) >= (drives ? DRIVER_PING_MS : PING_MS)) {
             if (data.unanswered >= 2) socket.terminate()
             else {
               data.unanswered++

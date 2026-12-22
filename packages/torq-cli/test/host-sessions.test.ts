@@ -106,7 +106,7 @@ describe('a claim', () => {
     await gate.reaches(person, first.id, 'open')
     // Another token's, and an order that is refused, end nothing.
     expect((await gate.order(agent)).status).toBe(409)
-    gate.freeBytes(1024)
+    gate.freeBytes(1024 ** 3)
     expect((await gate.order(person)).status).toBe(507)
     gate.freeBytes(100 * 1024 ** 3)
     expect((await gate.session(person, first.id)).state).toBe('open')

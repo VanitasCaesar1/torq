@@ -11,15 +11,25 @@ export interface Tape {
 
 const TEXT_LENGTH = 300
 
-export function openTape(file: string): Tape {
+export function openTape(file: string, problem: (error: unknown) => void): Tape {
   // Those of a session that a stopped gate left.
   const marks = readTape(file)
+  /** What a full disk did not take. It goes with the next mark. */
+  let unwritten = ''
   return {
     marks,
     add(at, kind, text, tone = null) {
       const mark: Mark = { n: marks.length + 1, at, kind, text: text.slice(0, TEXT_LENGTH), tone }
       marks.push(mark)
-      appendFileSync(file, `${JSON.stringify(mark)}\n`, { mode: 0o600 })
+      const lines = `${unwritten}${JSON.stringify(mark)}\n`
+      try {
+        appendFileSync(file, lines, { mode: 0o600 })
+        unwritten = ''
+      } catch (error) {
+        if (unwritten === '') problem(error)
+        // The new line ends what may have been half written.
+        unwritten = unwritten === '' ? `\n${lines}` : lines
+      }
       return mark
     },
   }
@@ -33,11 +43,13 @@ export function readTape(file: string): Mark[] {
   } catch {
     return []
   }
-  return text.split('\n').flatMap((line) => {
+  const marks = text.split('\n').flatMap((line) => {
     try {
       return [JSON.parse(line) as Mark]
     } catch {
       return []
     }
   })
+  // One that was written before its write failed was written again.
+  return marks.filter((mark, index) => index === 0 || mark.n > (marks[index - 1] as Mark).n)
 }

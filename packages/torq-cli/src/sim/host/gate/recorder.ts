@@ -63,6 +63,7 @@ export function openRecorder(options: RecorderOptions): Recorder {
   let finished = 0
   let waiting = 0
   let broken = false
+  let told = false
   let ending: Promise<VideoRecord[]> | null = null
   let queue = Promise.resolve()
 
@@ -99,9 +100,11 @@ export function openRecorder(options: RecorderOptions): Recorder {
     await keep(0)
   }
 
+  /** Tells it once. What is written so far is finished by `salvage`. */
   function fail(error: unknown): void {
-    if (broken) return
     broken = true
+    if (told) return
+    told = true
     const message = `the recording stopped: ${said(error)}`
     log(message)
     options.problem(message)
@@ -117,8 +120,10 @@ export function openRecorder(options: RecorderOptions): Recorder {
         if (!broken) await work()
       })
       .catch(async (error: unknown) => {
-        fail(error)
+        // What stops a write may stop `problem` too, and the video is worth more.
+        broken = true
         await salvage()
+        fail(error)
       })
       .catch((error: unknown) => log(`The recording did not end cleanly: ${said(error)}`))
   }
@@ -165,6 +170,14 @@ export function openRecorder(options: RecorderOptions): Recorder {
       if (ending !== null) return ending
       const at = now()
       add(() => close(at))
+      // A disk that was full may have room again.
+      queue = queue
+        .then(async () => {
+          if (!broken) return
+          await salvage()
+          if (videos.length > 0) writeVideos(folder, videos)
+        })
+        .catch((error: unknown) => log(`The recording did not end cleanly: ${said(error)}`))
       return (ending = done())
     },
   }

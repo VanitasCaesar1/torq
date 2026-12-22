@@ -78,9 +78,11 @@ export interface Session {
   /** The token's name. */
   startedBy: string
   watchers: number
+  /** When it got its slot. The marks count from here. */
   createdAt: string
   /** The earlier of the two limits. */
   endsAt: string | null
+  endedAt: string | null
   endedBy: EndedBy | null
   /** Why it `failed`. */
   message: string | null
@@ -134,7 +136,9 @@ export interface Started {
 export interface EvidenceFile {
   name: string
   size: number
-  /** For a video that is finished: when its first picture came, since the check began or, after it, the session. */
+  /** For a video that is finished: when its first picture came. */
+  startedAt?: string
+  /** The same, since the check began or, after it, the session. */
   offsetMs?: number
   seconds?: number
 }
@@ -658,6 +662,37 @@ function message<M extends { t: string }>(parsers: Record<string, Parser<M>>, ra
   if (typeof kind !== 'string' || !Object.hasOwn(parsers, kind)) throw new ProtocolError('the message has no known t')
   return (parsers[kind] as Parser<M>)(value, '')
 }
+
+const DATE = text(40, /^\d{4}-\d\d-\d\dT[\d:.]+Z$/)
+
+/** A session that has ended, as a host tells it. Its result goes through `simResult`, so it is left out here. */
+export const endedSession = object<Omit<Session, 'result'> & { state: 'ended'; endedAt: string }>({
+  id: text(4, /^[0-9a-z]{4}$/),
+  host: text(40),
+  kind: oneOf(['check', 'open'] as const),
+  state: oneOf(['ended'] as const),
+  slot: text(40),
+  app: object({ applicationId: text(200), name: text(100), versionName: text(100), framework: text(100) }),
+  android: orNull(text(40)),
+  update: orNull(object({ releaseId: text(36), commit: orNull(text(64)), subject: orNull(text(1000)), dirty: flag })),
+  startedBy: text(100),
+  watchers: whole(0, 1_000_000),
+  createdAt: DATE,
+  endsAt: orNull(DATE),
+  endedAt: DATE,
+  endedBy: orNull(oneOf(ENDED_BY)),
+  message: orNull(text(4000)),
+  evidenceUntil: DATE,
+})
+
+/** One line of a host's `tape.jsonl`. */
+export const tapeMark = object<Mark>({
+  n: whole(1, 1_000_000),
+  at: MOMENT,
+  kind: oneOf(['step', 'agent', 'person', 'control', 'shot'] as const),
+  text: text(1000),
+  tone: orNull(oneOf(['good', 'bad'] as const)),
+})
 
 export const parseSlotMessage = (raw: string): SlotMessage => message<SlotMessage>(slotMessages, raw)
 export const parseGateMessage = (raw: string): GateMessage => message<GateMessage>(gateMessages, raw)

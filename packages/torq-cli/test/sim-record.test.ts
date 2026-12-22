@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { sha256Hex } from 'torq-protocol'
 import type { AdbRunner } from '../src/sim/adb'
 import { codecOf, Mp4Writer, startRecording } from '../src/sim/record'
-import { StreamReader } from '../src/sim/scrcpy/packets'
+import { StreamReader, type StreamItem } from '../src/sim/scrcpy/packets'
 import { SCRCPY_SHA256, serverCommand } from '../src/sim/scrcpy/server'
 
 const stream = readFileSync(join(import.meta.dir, 'fixtures/sim/turned.scrcpy'))
@@ -80,6 +80,25 @@ describe('Mp4Writer', () => {
     expect(await read('part-0.mp4')).toMatchObject({ packets: 12 })
     expect(await read('part-1.mp4')).toMatchObject({ packets: 12 })
     expect(writer.bytes).toBeGreaterThan(1000)
+  })
+
+  test('holds no more than 32 MB of pictures that need the one before', async () => {
+    const writer = new Mp4Writer(folder, () => 0)
+    const [size, config, key, delta] = new StreamReader().feed(stream)
+    let at = 0
+    const write = (item: StreamItem) =>
+      writer.write(item.kind === 'packet' && !item.config ? { ...item, ptsUs: (at += 200_000) } : item, 0)
+    for (const item of [size!, config!, key!]) await write(item)
+    const data = new Uint8Array(4 * 1024 * 1024).fill(255)
+    data.set([0, 0, 0, 1, 0x41])
+    const large = { ...delta!, data } as StreamItem
+    for (let count = 0; count < 12; count++) await write(large)
+    // The file ended at the eighth, and nothing is recorded until a picture stands alone again.
+    expect(writer.files).toHaveLength(1)
+    expect(await read('video.mp4')).toMatchObject({ packets: 8 })
+    await write(key!)
+    await writer.closeFile()
+    expect(writer.files.map((file) => file.name)).toEqual(['video.mp4', 'video-2.mp4'])
   })
 
   test('a killed run keeps everything up to the last whole picture', async () => {

@@ -278,10 +278,9 @@ export function sessionReportHtml(
   source: (file: string) => string,
 ): string {
   const { session, marks, crash, log } = input
-  const endedAt = new Date(input.endedAt).toISOString()
   // On the clock of the marks. A check's own offsets count from the check.
   const videos = input.videos
-    .map(({ name, startedAt, seconds }) => ({ name, offsetMs: startedAt - input.claimedAt, seconds }))
+    .map(({ name, startedAt, seconds }) => ({ name, offsetMs: startedAt - Date.parse(session.createdAt), seconds }))
     .sort((a, b) => a.offsetMs - b.offsetMs)
   const { result, app } = session
   const src = addressOf(source)
@@ -292,7 +291,8 @@ export function sessionReportHtml(
     result !== null
       ? verdict(result)
       : `<div class="verdict ${failure === null ? 'plain' : 'crit'}"><h1>${headline}</h1>${failure === null ? '' : `<p>${escapeHtml(failure)}</p>`}</div>`
-  const ended = `${session.endedBy === null ? 'Ended' : ENDINGS[session.endedBy]}, ${endedAt.slice(0, 16).replace('T', ' ')} UTC`
+  const at = session.endedAt === null ? '' : `, ${session.endedAt.slice(0, 16).replace('T', ' ')} UTC`
+  const ended = `${session.endedBy === null ? 'Ended' : ENDINGS[session.endedBy]}${at}`
   const tape = marks.map(({ at, kind, text, tone }) => {
     const who = WHO[kind]
     const inner = `${who === undefined ? '' : `<b class="who">${who}</b>`}${escapeHtml(text)}`

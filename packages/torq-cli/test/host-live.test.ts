@@ -18,6 +18,7 @@ import { StreamReader } from '../src/sim/scrcpy/packets'
 import {
   fakeSlot,
   ordered,
+  PNG,
   sampleResult,
   settle,
   testGate,
@@ -206,10 +207,27 @@ describe('a slow viewer', () => {
   })
 })
 
+test('a viewer that reads nothing for 45 seconds is let go, whatever it answers', async () => {
+  const slow = slowViewer(await watching())
+  await until(() => slow.bytes() > 200)
+  slow.socket.pause()
+  slot.settings(upright.settings)
+  for (let ptsUs = 0; ptsUs < 40; ptsUs++) slot.picture({ key: true, ptsUs, data: new Uint8Array(200_000) })
+  await until(async () => (await watchers()) === 1)
+  await settle()
+  gate.advance(44_000)
+  await settle()
+  expect(await watchers()).toBe(1)
+  gate.advance(2000)
+  await until(async () => (await watchers()) === 0)
+  slow.socket.destroy()
+})
+
 describe('a slot that sends too much', () => {
   test('of pictures without one that stands alone fills no memory: a late viewer waits for the next', async () => {
     slot.settings(upright.settings)
-    const early = gate.live(person, id)
+    // Without pictures, so that it is never behind and sees the log at once.
+    const early = gate.live(person, id, '?pictures=0')
     await until(() => early.messages.length > 0)
     slot.picture({ key: true, ptsUs: 0, data: new Uint8Array(3 * 1024 * 1024) })
     for (let ptsUs = 1; ptsUs < 3; ptsUs++) slot.picture({ key: false, ptsUs, data: new Uint8Array(3 * 1024 * 1024) })
@@ -281,6 +299,48 @@ describe('who watches', () => {
     expect(told.at(-1)?.session.watchers).toBe(9)
     const next = gate.page(await watching(), id)
     await until(() => next.messages.length > 0)
+  })
+
+  test('has three connections at most, and the oldest goes', async () => {
+    const cookie = await watching()
+    const pages: LiveSocket[] = []
+    for (let count = 0; count < 4; count++) {
+      const page = gate.page(cookie, id)
+      pages.push(page)
+      await until(() => page.messages.length > 0)
+    }
+    expect(await until(() => (pages[0] as LiveSocket).closed())).toBe(4408)
+    await settle()
+    expect(pages.slice(1).map((page) => page.closed())).toEqual([null, null, null])
+  })
+
+  test('learns that the session was deleted', async () => {
+    const cookie = await gate.enter(person, id, 'p')
+    await gate.call(`/v1/sessions/${id}?evidence=1`, person, { method: 'DELETE' })
+    const page = gate.page(cookie, id)
+    expect(await until(() => page.closed())).toBe(4404)
+    const stranger = gate.page(null, id)
+    expect(await until(() => stranger.closed())).toBe(4401)
+  })
+
+  test('and learns how it ended, however long the report takes', async () => {
+    await gate.stop()
+    slot = fakeSlot()
+    gate = await testGate({ slots: [slot] })
+    person = await gate.token('person')
+    id = (await gate.claim(person, { keep: true })).session.id
+    await ordered(slot)
+    const png = new Uint8Array(6 * 1024 * 1024)
+    png.set(PNG)
+    for (const name of ['baseline', 'after-update', 'final']) slot.shot(name, png)
+    slot.send({ t: 'result', result: sampleResult(), crash: null })
+    slot.send({ t: 'opened' })
+    await gate.reaches(person, id, 'open')
+    const page = gate.page(await watching(), id)
+    await until(() => page.messages.length > 0)
+    await gate.call(`/v1/sessions/${id}`, person, { method: 'DELETE' })
+    expect(await until(() => page.closed())).toBe(1000)
+    expect(page.messages.at(-1)).toMatchObject({ t: 'session', session: { state: 'ended' } })
   })
 
   test('is told by a code why the connection closed', async () => {

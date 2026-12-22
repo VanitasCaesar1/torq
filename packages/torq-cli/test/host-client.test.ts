@@ -48,6 +48,8 @@ interface Gate {
   lose: boolean
   /** Live sockets that are open. */
   sockets: number
+  /** A person drives, so a session ends only with `force`. */
+  driven: boolean
 }
 
 const resultOf = (order: StartOrder, id: string, more: Partial<SimResult> = {}): SimResult => ({
@@ -107,6 +109,7 @@ const session = (id: string, order: StartOrder | null, more: Partial<Session> = 
   watchers: 0,
   createdAt: new Date().toISOString(),
   endsAt: '2026-12-22T02:00:00.000Z',
+  endedAt: null,
   endedBy: null,
   message: null,
   result: null,
@@ -123,6 +126,7 @@ function fakeGate(): Gate {
       fail: new Map(),
       moments: new Map(),
       sockets: 0,
+      driven: false,
       stored: new Map(),
       sessions: new Map(),
       outcome: healthy,
@@ -209,7 +213,9 @@ function fakeGate(): Gate {
         )
       if (rest?.startsWith('/files/')) return new Response(gate.files.get(rest.slice(7)) ?? 'missing')
       if (request.method === 'DELETE') {
-        Object.assign(found, { state: 'ended', endedBy: 'stopped' })
+        if (gate.driven && !search.includes('force=1'))
+          return refuse(409, 'person_in_control', 'A person is driving this sim')
+        Object.assign(found, { state: 'ended', endedBy: 'stopped', endedAt: '2026-12-22T00:02:00.000Z' })
         return Response.json(found)
       }
       return Response.json(found)
@@ -684,6 +690,19 @@ describe('sessions on a host', () => {
     expect((await torq(p.root, ['sim', 'stop', 'local', '--delete'])).err).toContain('--delete is for a session')
   })
 
+  test('stop leaves a sim that a person drives, and --force ends it', async () => {
+    const gate = fakeGate()
+    gate.driven = true
+    gate.sessions.set('aaaa', session('aaaa', null))
+    const p = await project(gate)
+    const refused = await torq(p.root, ['sim', 'stop', 'aaaa'])
+    expect(refused.code).toBe(1)
+    expect(refused.err).toContain('a person is driving vps/aaaa. `torq sim stop vps/aaaa --force` ends it anyway')
+    expect((await torq(p.root, ['sim', 'stop', 'aaaa', '--force'])).out).toBe('Stopped vps/aaaa')
+    expect(gate.asked.at(-1)).toBe('DELETE /v1/sessions/aaaa?force=1')
+    expect((await torq(p.root, ['sim', 'stop', 'local', '--force'])).err).toContain('--force is for a session')
+  })
+
   test('files downloads every file under its own name, and keeps a person’s files', async () => {
     const gate = fakeGate()
     gate.sessions.set('aaaa', session('aaaa', null))
@@ -715,6 +734,33 @@ describe('sessions on a host', () => {
     mkdirSync(join(p.root, 'mine/check'), { recursive: true })
     writeFileSync(join(p.root, 'mine/check/summary.md'), 'my own')
     expect((await torq(p.root, ['sim', 'files', 's001', '--out', 'mine'])).err).toContain('exists')
+  })
+
+  test('files makes the report of an ended session itself, with or without a check', async () => {
+    const gate = fakeGate()
+    gate.files.set('session/report.html', '<p>of the host</p>')
+    gate.files.set('tape.jsonl', `${JSON.stringify(gate.marks[0])}\n`)
+    gate.sessions.set(
+      'aaaa',
+      session('aaaa', null, { kind: 'open', state: 'ended', endedBy: 'stopped', endedAt: '2026-12-22T00:02:00.000Z' }),
+    )
+    const p = await project(gate)
+    const ran = await torq(p.root, ['sim', 'files', 'aaaa'])
+    const report = readFileSync(join(p.root, '.torq/sim/runs/vps-aaaa/session/report.html'), 'utf8')
+    expect(report).toStartWith('<!doctype html>')
+    expect(report).toContain('Installed the sim build')
+    expect(ran.out).toContain('.torq/sim/runs/vps-aaaa/session/report.html')
+    expect(existsSync(join(p.root, '.torq/sim/runs/vps-aaaa/check'))).toBe(true)
+
+    await check(p, ['--keep'])
+    await torq(p.root, ['sim', 'stop', 's001'])
+    expect((await torq(p.root, ['sim', 'files', 's001'])).out).toContain('vps-s001/session/report.html')
+    expect(existsSync(join(p.root, '.torq/sim/runs/vps-s001/check/report.html'))).toBe(true)
+
+    mkdirSync(join(p.root, 'mine/session'), { recursive: true })
+    writeFileSync(join(p.root, 'mine/session/report.html'), 'my own')
+    expect((await torq(p.root, ['sim', 'files', 'aaaa', '--out', 'mine'])).err).toContain('exists')
+    expect(readFileSync(join(p.root, 'mine/session/report.html'), 'utf8')).toBe('my own')
   })
 
   test('doctor --host says whether the host can run a sim', async () => {

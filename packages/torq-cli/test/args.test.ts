@@ -371,11 +371,10 @@ describe('the sim host commands', () => {
       [['sim', 'check', '--host', 'vps', '--wait', '5', '--keep'], { values: { host: 'vps', wait: '5' } }],
       [['sim', 'stop', 'vps/7f3k', '--delete'], { values: { delete: true } }],
       [['sim', 'files', '7f3k', '--out', 'x'], { positionals: ['7f3k'] }],
+      [['sim', 'stop', 'vps/7f3k', '--force'], { values: { force: true } }],
       [['sim', 'doctor', '--host', 'vps'], { values: { host: 'vps' } }],
     ]
     for (const [argv, expected] of cases) expect(parseCommand(argv, on)).toMatchObject(expected)
-    // Not in this release.
-    expect(() => parseCommand(['sim', 'stop', 'vps/7f3k', '--force'], on)).toThrow(/Usage/)
   })
 
   test('every command and option has help', () => {

@@ -13,6 +13,8 @@ export interface Links {
   enter: (enter: Enter) => { view: View; cookie: string }
   /** The view of a cookie, when it is one of this session and has not ended. */
   find: (session: string, cookie: string | null) => View | null
+  /** Whether the session of this cookie's view was deleted. */
+  gone: (session: string, cookie: string | null) => boolean
   good: (view: View) => boolean
   /** Ends the links that watch and the views made from them. A person's stay. */
   revoke: (session: string) => void
@@ -98,10 +100,11 @@ export function openLinks(options: {
           if (over) throw refusal
           const spent = db.query('UPDATE links SET used_at = ? WHERE hash = ? AND (opens = 0 OR used_at IS NULL)')
           if (spent.run(at, hash).changes === 0) throw refusal
-          const { count } = db.query('SELECT count(*) AS count FROM views WHERE session = ?').get(session) as {
-            count: number
-          }
-          if (count >= VIEWS) throw new Refusal(409, 'busy', 'Too many browsers opened this page')
+          const { count } = db
+            .query('SELECT count(*) AS count FROM views WHERE session = ? AND opens = 0')
+            .get(session) as { count: number }
+          // Never a person's: those who watch must not be able to shut them out.
+          if (link.opens === 0 && count >= VIEWS) throw new Refusal(409, 'busy', 'Too many browsers opened this page')
           const cookie = secretOf()
           const view: View = {
             id: Buffer.from(options.random(9)).toString('base64url'),
@@ -126,6 +129,11 @@ export function openLinks(options: {
       const { id, token, expires_at: expiresAt } = row
       const view: View = { id, session, opens: row.opens === 1, token, expiresAt }
       return good(view) ? view : null
+    },
+    gone(session, cookie) {
+      if (cookie === null) return false
+      const query = 'SELECT 1 FROM views JOIN sessions ON sessions.id = views.session WHERE hash = ? AND session = ?'
+      return db.query(`${query} AND bytes < 0`).get(hashOf(cookie), session) !== null
     },
     revoke(session) {
       db.transaction(() => {

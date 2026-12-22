@@ -194,7 +194,7 @@ export function handler(routes: Routes): (request: Request, server: Server<LiveD
     if (!hostAllowed(host, origin)) throw new Refusal(421, 'wrong_host', 'This gate is not known by that name')
     const from = request.headers.get('origin')
     const wrongOrigin = new Refusal(403, 'wrong_origin', 'The request comes from another page')
-    if (!originAllowed(from, host as string)) throw wrongOrigin
+    if (!originAllowed(from, host as string, origin)) throw wrongOrigin
 
     const { method } = request
     const { pathname, searchParams } = new URL(request.url)
@@ -225,7 +225,9 @@ export function handler(routes: Routes): (request: Request, server: Server<LiveD
       // The page can't read why a WebSocket was refused, so it is taken and closed with a code.
       const version = searchParams.get('v')
       const old = version !== null && version !== String(PROTOCOL)
-      if (server.upgrade(request, { data: live.data(id as string, caller, { pictures: true, old }) })) return undefined
+      const gone = caller === null && links.gone(id as string, cookieOf(request, cookieName(id as string, secure)))
+      if (server.upgrade(request, { data: live.data(id as string, caller, { pictures: true, old, gone }) }))
+        return undefined
       throw new Refusal(400, 'bad_request', 'This route is a WebSocket')
     }
     if (caller === null) throw new Refusal(401, 'not_signed_in', 'This needs a token that is known and has not ended')

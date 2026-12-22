@@ -301,7 +301,7 @@ export interface TestGate {
   session: (token: string, id: string) => Promise<Session>
   /** Waits until the session is in this state. */
   reaches: (token: string, id: string, state: Session['state']) => Promise<Session>
-  live: (token: string, id: string) => LiveSocket
+  live: (token: string, id: string, query?: string) => LiveSocket
   /** A browser's connection: a cookie, and the `Origin` that a browser sends. `query` is `?v=1` and such. */
   page: (cookie: string | null, id: string, query?: string) => LiveSocket
   /** Goes through a link as the page does it, and returns the cookie. */
@@ -411,7 +411,7 @@ export async function testGate(options: { slots?: FakeSlot[]; gate?: Partial<Gat
         const session = await test.session(token, id)
         return session.state === state ? session : null
       }, `the session to be ${state}`),
-    live: (token, id) => connect(id, '', { authorization: `Bearer ${token}` }),
+    live: (token, id, query = '') => connect(id, query, { authorization: `Bearer ${token}` }),
     page: (cookie, id, query = '') => connect(id, query, { origin: test.url, ...(cookie === null ? {} : { cookie }) }),
     async enter(token, id, kind) {
       const made = await test.call(`/v1/sessions/${id}/links`, token, {

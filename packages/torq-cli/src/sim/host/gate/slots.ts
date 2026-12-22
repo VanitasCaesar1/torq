@@ -69,6 +69,9 @@ const BINARY_BYTES = LIMITS.shotBytes + 257
 /** Refusals of one connection that are written to the gate's log. A slot can send any number. */
 const LOGGED = 5
 const SCREEN_MS = 10_000
+/** A slot that hangs keeps its connection. It is asked this often, and is gone after three without an answer. */
+const PING_MS = 20_000
+const PINGS = 3
 
 export function openSlot(
   spec: SlotSpec,
@@ -94,6 +97,7 @@ export function openSlot(
   /** The starts the gate ended, and those that got to `ready`: neither is one that failed. */
   const spared = new Set<string>()
   let lingering: number | null = null
+  let pinged = { at: now(), unanswered: 0 }
   let timer: ReturnType<typeof setTimeout> | undefined
   let stopped = false
 
@@ -165,6 +169,9 @@ export function openSlot(
     const next = new WebSocket(`${spec.url.replace(/^http/, 'ws')}/socket`, { headers: auth })
     socket = next
     refused = 0
+    pinged = { at: now(), unanswered: 0 }
+    // Bun's, which the standard type does not know.
+    next.addEventListener('pong' as never, () => (pinged.unanswered = 0))
     next.binaryType = 'arraybuffer'
     next.onmessage = (event) => received(event.data as string | ArrayBuffer)
     next.onclose = closed
@@ -226,6 +233,14 @@ export function openSlot(
         signal,
       }),
     tick(assigned) {
+      if (hello !== null && Math.abs(now() - pinged.at) >= PING_MS) {
+        if (pinged.unanswered >= PINGS) {
+          log(`Slot ${spec.name}: it does not answer any more`)
+          return drop()
+        }
+        pinged = { at: now(), unanswered: pinged.unanswered + 1 }
+        socket?.ping()
+      }
       if (assigned || hello === null || !used(hello.boot)) {
         lingering = null
         return

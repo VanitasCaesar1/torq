@@ -28,7 +28,7 @@ import {
 import { notFound, Refusal, tokenById, type Caller, type Token } from './auth'
 import { openControl, type Control } from './control'
 import { openDoings, type Doings } from './doings'
-import type { Evidence } from './evidence'
+import { readVideos, type Evidence } from './evidence'
 import { DISK_BYTES, type Files } from './files'
 import type { Hello, Live } from './live'
 import { finishLeftover, openRecorder, type Recorder, type VideoRecord } from './recorder'
@@ -110,6 +110,8 @@ interface Active {
   /** The check's result came, and its files are being written or are. */
   writing: Promise<void> | null
   ending: Promise<void> | null
+  /** What it is now could not be written, for a disk that is full. It is tried again every tick. */
+  unsaved: boolean
 }
 
 interface Row {
@@ -128,6 +130,8 @@ const SWEEP_MS = 600_000
 /** What is marked besides an agent's reading. So nobody can fill the tape to hide what they do next. */
 const MARKS = 5000
 const SCREEN_MS = 1000
+/** With less than this left on the disk, sessions end while there is still room to write how. */
+const LAST_BYTES = 512 * 1024 * 1024
 /** The lines of the log a new viewer gets. */
 const TAIL = 400
 /** Four of them make an id. No look-alikes. */
@@ -173,16 +177,37 @@ export function openSessions(options: SessionsOptions): Sessions {
     }
   }
 
-  function changed(active: Active): void {
+  /**
+   * Writes what the session is now. The database comes last, because a gate that starts repairs the sessions without an
+   * `ended_at`. A full disk changes nothing for those who watch: `tick` tries again.
+   */
+  function store(active: Active): void {
     const session = describe(active)
-    evidence.save(session)
-    db.query('UPDATE sessions SET state = ?, result = ?, bytes = ? WHERE id = ?').run(
-      session.state,
-      session.result === null ? null : JSON.stringify(session.result),
-      evidence.bytes(session.id),
-      session.id,
-    )
-    options.live().publish(session.id, { t: 'session', session })
+    try {
+      evidence.save(session)
+      // Only `recover` needs the order, which may be 2 MB, and only until the session has ended.
+      db.query(
+        `UPDATE sessions SET state = ?1, result = ?2, bytes = ?3, message = ?4, ended_by = ?5, ended_at = ?6,
+         start_order = CASE WHEN ?6 IS NULL THEN start_order ELSE '' END WHERE id = ?7`,
+      ).run(
+        session.state,
+        session.result === null ? null : JSON.stringify(session.result),
+        evidence.bytes(session.id),
+        session.message,
+        session.endedBy,
+        session.endedAt === null ? null : Date.parse(session.endedAt),
+        session.id,
+      )
+      active.unsaved = false
+    } catch (error) {
+      if (!active.unsaved) complain(`Session ${session.id} could not be saved. It is tried again`, error)
+      active.unsaved = true
+    }
+  }
+
+  function changed(active: Active): void {
+    store(active)
+    options.live().publish(active.session.id, { t: 'session', session: describe(active) })
   }
 
   /** Writes a mark at `at`, which is on the gate's clock. */
@@ -226,7 +251,9 @@ export function openSessions(options: SessionsOptions): Sessions {
     active.session.result = result
     const tone = result.result === 'healthy' ? 'good' : result.result === 'inconclusive' ? null : 'bad'
     mark(active, 'step', HEADLINES[result.result], tone)
+    // A gate that is killed while the session ends still has the result.
     if (active.ending === null) changed(active)
+    else store(active)
   }
 
   // ---- the end ------------------------------------------------------------------------------------------------------
@@ -240,9 +267,10 @@ export function openSessions(options: SessionsOptions): Sessions {
       // A slot that got a file is used up.
       if (active.boot !== null) active.slot.end()
     }
-    active.ending = finish(active, by, message).catch((error) =>
-      complain(`Session ${active.session.id} did not end cleanly`, error),
-    )
+    // Not at once, so that `ending` is set when `finish` does something that would end the session again.
+    active.ending = Promise.resolve()
+      .then(() => finish(active, by, message))
+      .catch((error) => complain(`Session ${active.session.id} did not end cleanly`, error))
     return active.ending
   }
 
@@ -250,10 +278,12 @@ export function openSessions(options: SessionsOptions): Sessions {
     const { session, order } = active
     if (active.writing !== null) await active.writing
     active.doings.flush()
-    const videos =
-      active.slot === null
-        ? await finishLeftover(evidence.folder(session.id), offsetOf(active))
-        : await active.recorder.end()
+    const folder = evidence.folder(session.id)
+    const left = active.slot === null ? finishLeftover(folder, offsetOf(active)) : active.recorder.end()
+    const videos = await left.catch((error: unknown): VideoRecord[] => {
+      complain(`Session ${session.id}: its videos were not finished`, error)
+      return []
+    })
     const reason = NO_RESULT[by]
     const at = now()
     if (order.update !== null && session.result === null && reason !== undefined) {
@@ -265,32 +295,31 @@ export function openSessions(options: SessionsOptions): Sessions {
     const ended: Session = {
       ...session,
       state: 'ended',
+      endedAt: iso(at),
       endedBy: by,
       message,
       endsAt: null,
       watchers: 0,
       evidenceUntil: iso(at + options.keepMs),
     }
-    // Only `recover` needs the order, which may be 2 MB, and only until the session has ended.
-    db.query("UPDATE sessions SET ended_at = ?, ended_by = ?, message = ?, start_order = '' WHERE id = ?").run(
-      at,
-      by,
-      message,
-      session.id,
-    )
-    const folder = evidence.folder(session.id)
     const crash = existsSync(join(folder, 'crash.txt'))
       ? readFileSync(join(folder, 'crash.txt'), 'utf8').trimEnd()
       : null
-    const { claimedAt, log: lines, tape } = active
-    const input = { session: ended, claimedAt, endedAt: at, marks: tape.marks, videos, crash, log: lines }
+    const input = { session: ended, marks: active.tape.marks, videos, crash, log: active.log }
     await writeSessionReport(folder, input).catch((error) =>
       complain(`Session ${session.id}: its report was not written`, error),
     )
+    // From here on nothing waits, so nobody meets a session that has half ended.
     Object.assign(session, ended)
-    changed(active)
+    store(active)
     options.live().end(session.id, { t: 'session', session })
-    live.delete(session.id)
+    leave(active)
+  }
+
+  /** A session that has ended and is saved is on the disk alone. */
+  function leave(active: Active): void {
+    if (active.unsaved) return
+    live.delete(active.session.id)
     sweepEvidence()
   }
 
@@ -374,6 +403,12 @@ export function openSessions(options: SessionsOptions): Sessions {
     throw new Refusal(409, 'busy', 'Every sim of this host is in use', { freeAt })
   }
 
+  /** The end of the app's log on the disk. */
+  function tailOf(id: string): string[] {
+    const file = join(evidence.folder(id), 'app.log')
+    return existsSync(file) ? readFileSync(file, 'utf8').trimEnd().split('\n').slice(-TAIL) : []
+  }
+
   /** A session with everything that belongs to it while it is on its way. */
   function begin(given: Pick<Active, 'session' | 'token' | 'order' | 'slot' | 'claimedAt' | 'steps'>): Active {
     const { session, order, claimedAt } = given
@@ -384,7 +419,9 @@ export function openSessions(options: SessionsOptions): Sessions {
       usedAt: claimedAt,
       boot: null,
       abort: new AbortController(),
-      tape: openTape(join(folder, 'tape.jsonl')),
+      tape: openTape(join(folder, 'tape.jsonl'), (error) =>
+        complain(`Session ${session.id}: its tape could not be written. It is tried again`, error),
+      ),
       control: openControl({
         now,
         open: () => active.session.state === 'open' && active.ending === null,
@@ -404,10 +441,11 @@ export function openSessions(options: SessionsOptions): Sessions {
       screen: null,
       shots: [],
       checkBegan: null,
-      log: [],
+      log: given.slot === null ? tailOf(session.id) : [],
       logBytes: 0,
       writing: null,
       ending: null,
+      unsaved: false,
     }
     return active
   }
@@ -442,6 +480,7 @@ export function openSessions(options: SessionsOptions): Sessions {
       watchers: 0,
       createdAt: iso(at),
       endsAt: iso(at + options.maxMs),
+      endedAt: null,
       endedBy: null,
       message: null,
       result: null,
@@ -591,9 +630,14 @@ export function openSessions(options: SessionsOptions): Sessions {
         if (active.logBytes <= LIMITS.logBytes) lines.push(line)
       }
       if (lines.length === 0) return
-      appendFileSync(join(evidence.folder(active.session.id), 'app.log'), lines.map((line) => `${line}\n`).join(''), {
-        mode: 0o600,
-      })
+      try {
+        const text = lines.map((line) => `${line}\n`).join('')
+        appendFileSync(join(evidence.folder(active.session.id), 'app.log'), text, { mode: 0o600 })
+      } catch (error) {
+        // Those who watch still get them.
+        if (!active.unsaved) complain(`Session ${active.session.id}: its log could not be written`, error)
+        active.unsaved = true
+      }
       active.log = [...active.log, ...lines].slice(-TAIL)
       options.live().publish(active.session.id, { t: 'log', lines })
     } else if (message.t === 'result') {
@@ -731,11 +775,6 @@ export function openSessions(options: SessionsOptions): Sessions {
       if (active !== undefined) active.usedAt = now()
       const view = caller.kind === 'view' ? caller.view : null
       const folder = evidence.folder(id)
-      let tail = active?.log
-      if (tail === undefined)
-        tail = existsSync(join(folder, 'app.log'))
-          ? readFileSync(join(folder, 'app.log'), 'utf8').trimEnd().split('\n').slice(-TAIL)
-          : []
       return {
         t: 'hello',
         session,
@@ -744,7 +783,7 @@ export function openSessions(options: SessionsOptions): Sessions {
         settings: active?.settings ?? FIRST_SETTINGS,
         marks: active?.tape.marks ?? readTape(join(folder, 'tape.jsonl')),
         shots: SHOT_NAMES.filter((name) => existsSync(join(folder, 'check', 'shots', `${name}.png`))),
-        log: view !== null && !view.opens ? null : tail,
+        log: view !== null && !view.opens ? null : (active?.log ?? tailOf(id)),
         now: now(),
       }
     },
@@ -756,8 +795,17 @@ export function openSessions(options: SessionsOptions): Sessions {
     tick() {
       // A session that waits to be sent does not have this start of the slot, so a used one is told again.
       for (const slot of options.slots()) slot.tick(hearing(slot) !== null)
+      const full = live.size > 0 && options.freeBytes() < LAST_BYTES
       for (const active of live.values()) {
+        if (active.unsaved) {
+          store(active)
+          if (active.session.state === 'ended') leave(active)
+        }
         if (active.ending !== null) continue
+        if (full) {
+          void end(active, 'failed', 'The disk of the host is full')
+          continue
+        }
         active.doings.tick()
         const { state } = active.session
         // Not known what still moves on the sim.
@@ -798,7 +846,12 @@ export function openSessions(options: SessionsOptions): Sessions {
           )
           continue
         }
-        const marks = readTape(join(evidence.folder(row.id), 'tape.jsonl'))
+        const folder = evidence.folder(row.id)
+        // The check's own clock, as its finished videos have it. Without one nothing is measured against it.
+        const clip = readVideos(folder).find((one) => one.name.startsWith('check/') && one.offsetMs !== undefined)
+        const checkBegan = clip === undefined ? null : clip.startedAt - (clip.offsetMs as number)
+        const since = checkBegan === null ? 0 : checkBegan - row.claimed_at
+        const marks = readTape(join(folder, 'tape.jsonl'))
         const active = begin({
           session,
           token: row.token,
@@ -808,10 +861,16 @@ export function openSessions(options: SessionsOptions): Sessions {
           // The steps that were received are on the tape.
           steps: marks
             .filter((entry) => entry.kind === 'step')
-            .map((entry) => ({ at: entry.at, what: entry.text, detail: null })),
+            .map((entry) => ({ at: Math.max(0, entry.at - since), what: entry.text, detail: null })),
         })
+        active.checkBegan = checkBegan
         live.set(row.id, active)
-        await end(active, 'gate_restarted')
+        if (session.state !== 'ended') await end(active, 'gate_restarted')
+        else {
+          // Only the database was not told.
+          store(active)
+          leave(active)
+        }
       }
       sweep()
     },

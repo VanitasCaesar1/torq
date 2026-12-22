@@ -215,6 +215,25 @@ describe('control comes back', () => {
   })
 })
 
+test('a clock that is set back neither keeps control nor holds back what a finger does', async () => {
+  await open()
+  const { page } = await driving()
+  say(page, down())
+  for (let count = 0; count < 300; count++) say(page, move(0.5, count / 300))
+  say(page, up())
+  await until(() => inputs().some((input) => input.t === 'touch' && input.phase === 'up'))
+  const before = inputs().length
+  expect(before).toBeLessThan(302)
+  gate.advance(-3_600_000)
+  await until(() => control(page) === 'nobody')
+  say(page, { t: 'take' })
+  await until(() => control(page) === 'person, you')
+  say(page, down())
+  for (let count = 0; count < 5; count++) say(page, move(0.5, count / 5))
+  say(page, up())
+  await until(() => inputs().length === before + 7)
+})
+
 describe('input', () => {
   test('of a watcher and of a token is dropped, and 20 in a minute close the connection', async () => {
     await open()

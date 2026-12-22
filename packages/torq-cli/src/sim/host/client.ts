@@ -5,14 +5,16 @@ import { existsSync } from 'node:fs'
 import { mkdir, open, readFile, rename, rm } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { CliError, HttpError } from '../../errors'
-import { SHOT_NAMES, type ReportInput } from '../report/data'
+import { SHOT_NAMES, type ReportInput, type SessionReportInput } from '../report/data'
 import type { SimResult } from '../types'
 import { SESSION_ID } from './hosts'
 import {
+  endedSession,
   LIMITS,
   PROTOCOL,
   ProtocolError,
   simResult,
+  tapeMark,
   type ErrorBody,
   type EvidenceFile,
   type HostInfo,
@@ -162,9 +164,13 @@ export class HostClient {
     return this.json(`/v1/sessions/${id}`)
   }
 
-  /** Ends a session. `evidence` also deletes what it left, with a `person` token only. */
-  async end(id: string, options: { evidence?: boolean } = {}): Promise<void> {
-    await this.request(`/v1/sessions/${id}${options.evidence === true ? '?evidence=1' : ''}`, {
+  /**
+   * Ends a session. With a `person` token only, `evidence` also deletes what it left, and `force` ends one that a person
+   * drives.
+   */
+  async end(id: string, options: { evidence?: boolean; force?: boolean } = {}): Promise<void> {
+    const query = (['evidence', 'force'] as const).filter((key) => options[key] === true).map((key) => `${key}=1`)
+    await this.request(`/v1/sessions/${id}${query.length === 0 ? '' : `?${query.join('&')}`}`, {
       method: 'DELETE',
       signal: AbortSignal.timeout(REQUEST_MS),
     })
@@ -397,6 +403,48 @@ export function sessionResult(session: Session): SimResult {
   } catch (error) {
     if (!(error instanceof ProtocolError)) throw error
     throw new CliError(`the host gave a result Torq can not read: ${error.message}`)
+  }
+}
+
+/**
+ * What this machine's own report of a whole session shows, from the files `torq sim files` wrote into `out`. Null for a
+ * session that goes on, or one whose words Torq can't read.
+ */
+export async function sessionEvidence(
+  session: Session,
+  result: SimResult | null,
+  out: string,
+  downloaded: EvidenceFile[],
+): Promise<SessionReportInput | null> {
+  if (session.state !== 'ended') return null
+  let ended: Omit<Session, 'result'>
+  try {
+    const words: Partial<Session> = { ...session }
+    delete words.result
+    ended = endedSession(words, '')
+  } catch (error) {
+    if (error instanceof ProtocolError) return null
+    throw error
+  }
+  const text = (name: string) => readFile(join(out, name), 'utf8').catch(() => null)
+  const [tape, crash, log] = await Promise.all([text('tape.jsonl'), text('crash.txt'), text('app.log')])
+  return {
+    session: { ...ended, result },
+    marks: (tape ?? '').split('\n').flatMap((line) => {
+      try {
+        return [tapeMark(JSON.parse(line), '')]
+      } catch {
+        return []
+      }
+    }),
+    videos: downloaded.flatMap(({ name, startedAt, seconds }) => {
+      const at = Date.parse(String(startedAt))
+      const since = at - Date.parse(ended.createdAt)
+      const sound = name.endsWith('.mp4') && inRange(since, LONGEST_MS) && inRange(seconds, LONGEST_MS / 1000)
+      return sound ? [{ name, startedAt: at, seconds }] : []
+    }),
+    crash: crash?.replace(/\n$/, '') ?? null,
+    log: log?.trimEnd().split('\n').slice(-400) ?? [],
   }
 }
 

@@ -119,8 +119,13 @@ export function openEvidence(dataDir: string): Evidence {
 
   const list = (id: string): EvidenceFile[] => [
     ...EVIDENCE_NAMES.flatMap((name) => entry(id, name)),
-    ...videos(id).flatMap(({ name, offsetMs, seconds }) =>
-      entry(id, name).map((file) => ({ ...file, offsetMs: Math.round(offsetMs), seconds })),
+    ...videos(id).flatMap(({ name, startedAt, offsetMs, seconds }) =>
+      entry(id, name).map((file) => ({
+        ...file,
+        startedAt: new Date(startedAt).toISOString(),
+        offsetMs: Math.round(offsetMs),
+        seconds,
+      })),
     ),
   ]
 

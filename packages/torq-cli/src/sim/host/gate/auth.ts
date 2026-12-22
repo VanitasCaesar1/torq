@@ -133,9 +133,13 @@ export function hostAllowed(host: string | null, origin: string | null): boolean
 export const isSecure = (host: string, origin: string | null): boolean =>
   origin !== null && origin.startsWith('https:') && hostOf(`https://${host}`) === new URL(origin).host
 
-/** An `Origin`, when there is one, has the host and port of `Host`. */
-export function originAllowed(header: string | null, host: string): boolean {
+/**
+ * An `Origin`, when there is one, is the address the request came to. A page of the same name over plain HTTP is not:
+ * anybody on the way can write one, and some browsers send it the cookies.
+ */
+export function originAllowed(header: string | null, host: string, origin: string | null): boolean {
   if (header === null) return true
+  if (isSecure(host, origin)) return header === origin
   const given = hostOf(header)
-  return given !== null && given !== '' && given === hostOf(`${new URL(header).protocol}//${host}`)
+  return given !== null && header.startsWith('http://') && given === hostOf(`http://${host}`)
 }

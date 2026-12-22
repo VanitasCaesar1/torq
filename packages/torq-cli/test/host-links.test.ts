@@ -122,6 +122,13 @@ describe('a link', () => {
   })
 })
 
+test('those who watch can not shut a person out', async () => {
+  const watch = (await linked({ kind: 'w' })).secret
+  for (let round = 0; round < 10; round++) await Promise.all(Array.from({ length: 50 }, () => enter(watch)))
+  expect(await code(await enter(watch))).toBe('busy')
+  expect((await enter((await linked({ kind: 'p' })).secret)).status).toBe(200)
+})
+
 describe('the cookie', () => {
   test('is for one session, for no script and for no other site', async () => {
     const { secret } = await linked({ kind: 'p' })
@@ -163,6 +170,19 @@ describe('the cookie', () => {
         'wrong_origin',
       )
     expect((await gate.session(person, id)).state).toBe('open')
+  })
+
+  test('does nothing for a page of the same name over plain HTTP', async () => {
+    await gate.stop()
+    slot = fakeSlot()
+    gate = await testGate({ slots: [slot], gate: { origin: 'https://sims.example.com' } })
+    person = await gate.token('person')
+    id = (await gate.claim(person, { update: null })).session.id
+    const { secret } = await linked({ kind: 'p' })
+    const host = 'sims.example.com'
+    for (const origin of ['http://sims.example.com', 'http://sims.example.com:443', 'https://sims.example.com:8443'])
+      expect(await code(await enter(secret, { host, origin }))).toBe('wrong_origin')
+    expect((await enter(secret, { host, origin: 'https://sims.example.com' })).status).toBe(200)
   })
 
   test('does not help a token that is no good', async () => {

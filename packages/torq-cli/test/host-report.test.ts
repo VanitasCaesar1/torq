@@ -24,6 +24,7 @@ const session = (more: Partial<Session> = {}): Session => ({
   watchers: 0,
   createdAt: '2026-12-22T10:00:00.000Z',
   endsAt: null,
+  endedAt: '2026-12-22T10:05:00.000Z',
   endedBy: 'stopped',
   message: null,
   result: sampleResult(),
@@ -33,8 +34,6 @@ const session = (more: Partial<Session> = {}): Session => ({
 
 const input = (more: Partial<SessionReportInput> = {}): SessionReportInput => ({
   session: session(),
-  claimedAt: CLAIMED,
-  endedAt: CLAIMED + 300_000,
   marks: [
     { n: 1, at: 1000, kind: 'step', text: 'Healthy', tone: 'good' },
     { n: 2, at: 61_000, kind: 'agent', text: 'press "See the week"', tone: null },

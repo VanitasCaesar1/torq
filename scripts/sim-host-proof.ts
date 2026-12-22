@@ -324,6 +324,10 @@ async function walls(image: string, applicationId: string): Promise<Outcome> {
   if (uid === undefined) throw new Error(`the sim has no app ${applicationId}`)
   // Android may keep an app that is not in front off the network.
   await sh('bring the app to the front', adb('shell', 'monkey', '-p', applicationId, '1'), { cwd: HOST })
+  // The case before may have taken the sim offline, and Android needs a while to come back.
+  const ask = "(printf 'GET / HTTP/1.0\\r\\n\\r\\n'; sleep 2) | timeout 5 toybox nc -w 3 example.com 80 2>/dev/null"
+  const wait = `for i in 1 2 3 4 5 6 7 8 9 10 11 12; do ${ask} | grep -q HTTP && exit 0; sleep 1; done; exit 1`
+  await sh('wait for the network of the sim', adb('shell', wait), { cwd: HOST })
 
   const [control, app, box, other] = await Promise.all([
     run('the walls, open', [
