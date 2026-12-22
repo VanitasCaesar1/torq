@@ -327,15 +327,28 @@ describe('what waits and is not sent', () => {
     android.pass(200)
     input.restarted()
     expect(told).toEqual([])
-    // The answer to that one went with the stream, so the next one does not wait for it.
+    // The answer to that one went with the stream. The new one is asked, and the next paste waits for its answer.
     text('ü')
+    expect(written.map((message) => message[0])).toEqual([9])
+    android.pass(2000)
     expect(written.map((message) => message[0])).toEqual([9, 9])
-    android.pass(1000)
     text('ö')
     input.restarted()
     android.pass(20_000)
     expect(android.pasted).toEqual(['é', 'ü'])
     expect(told).toEqual(['lost'])
+  })
+
+  test('a paste whose key still waits in Android as the stream starts again is not replaced', () => {
+    const { android, input, text } = made()
+    android.pasteMs = 3000
+    text('é')
+    android.pass(200)
+    android.newServer()
+    input.restarted()
+    text('ü')
+    android.pass(20_000)
+    expect(android.field).toBe('éü')
   })
 
   test('the next person’s paste still waits for the one that was sent', () => {
