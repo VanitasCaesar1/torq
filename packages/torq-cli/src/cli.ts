@@ -30,6 +30,7 @@ import { runReleases } from './commands/releases'
 import { runRollback } from './commands/rollback'
 import { runRollout } from './commands/rollout'
 import { runSim } from './commands/sim'
+import { realSimCheckDeps, type SimCheckDeps } from './commands/sim-check'
 import { runSourceMap } from './commands/source-map'
 import { runSubmit } from './commands/submit'
 import { runSymbolicate } from './commands/symbolicate'
@@ -63,6 +64,8 @@ export interface CliDeps {
   ship: ShipBuildDeps
   /** What the Ship checks of `torq doctor` read. */
   shipDoctor: ShipDoctorDeps
+  /** What `torq sim check` uses outside the project: adb, the local server and the clock. */
+  simCheck: SimCheckDeps
 }
 
 export const realCliDeps: CliDeps = {
@@ -77,6 +80,7 @@ export const realCliDeps: CliDeps = {
   sleep: realSleep,
   ship: realShipBuildDeps,
   shipDoctor: realShipDoctorDeps,
+  simCheck: realSimCheckDeps,
 }
 
 /** Runs one command. Returns the process exit code. */
@@ -178,7 +182,12 @@ export async function runCli(argv: string[], context: Context, deps: CliDeps = r
       case 'submit':
         return await runSubmit(ctx, parsed, deps.numbers, deps.sleep)
       case 'sim':
-        return await runSim(ctx, parsed, { build: deps.build, rnBuild: deps.rnBuild, ship: deps.ship })
+        return await runSim(ctx, parsed, {
+          build: deps.build,
+          rnBuild: deps.rnBuild,
+          ship: deps.ship,
+          check: deps.simCheck,
+        })
       case 'announce':
         await runAnnounce(ctx, parsed)
         break

@@ -1,0 +1,66 @@
+--------- beginning of crash
+12-21 23:20:58.888  5284  5284 E AndroidRuntime: FATAL EXCEPTION: main
+12-21 23:20:58.888  5284  5284 E AndroidRuntime: Process: com.helloworld, PID: 5284
+12-21 23:20:58.888  5284  5284 E AndroidRuntime: java.lang.NullPointerException: Attempt to invoke virtual method 'java.lang.Class java.lang.Object.getClass()' on a null object reference
+12-21 23:20:58.888  5284  5284 E AndroidRuntime: 	at com.facebook.common.internal.Preconditions.checkNotNull(Preconditions.java:213)
+12-21 23:20:58.888  5284  5284 E AndroidRuntime: 	at com.facebook.drawee.backends.pipeline.Fresco.newDraweeControllerBuilder(Fresco.java:139)
+12-21 23:20:58.888  5284  5284 E AndroidRuntime: 	at com.facebook.react.views.image.ReactImageManager.createViewInstance(ReactImageManager.kt:95)
+12-21 23:20:58.888  5284  5284 E AndroidRuntime: 	at com.facebook.react.views.image.ReactImageManager.createViewInstance(ReactImageManager.kt:35)
+12-21 23:20:58.888  5284  5284 E AndroidRuntime: 	at com.facebook.react.uimanager.ViewManager.createViewInstance(ViewManager.java:224)
+12-21 23:20:58.888  5284  5284 E AndroidRuntime: 	at com.facebook.react.uimanager.ViewManager.createView(ViewManager.java:147)
+12-21 23:20:58.888  5284  5284 E AndroidRuntime: 	at com.facebook.react.fabric.mounting.SurfaceMountingManager.createViewUnsafe(SurfaceMountingManager.kt:609)
+12-21 23:20:58.888  5284  5284 E AndroidRuntime: 	at com.facebook.react.fabric.mounting.SurfaceMountingManager.preallocateView(SurfaceMountingManager.kt:1127)
+12-21 23:20:58.888  5284  5284 E AndroidRuntime: 	at com.facebook.react.fabric.mounting.mountitems.PreAllocateViewMountItem.execute(PreAllocateViewMountItem.kt:39)
+12-21 23:20:58.888  5284  5284 E AndroidRuntime: 	at com.facebook.react.fabric.mounting.MountItemDispatcher.executeOrEnqueue(MountItemDispatcher.kt:438)
+12-21 23:20:58.888  5284  5284 E AndroidRuntime: 	at com.facebook.react.fabric.mounting.MountItemDispatcher.dispatchPreMountItemsImpl$lambda$0(MountItemDispatcher.kt:399)
+12-21 23:20:58.888  5284  5284 E AndroidRuntime: 	at com.facebook.react.fabric.mounting.MountItemDispatcher$$ExternalSyntheticLambda0.invoke(D8$$SyntheticClass:0)
+12-21 23:20:58.888  5284  5284 E AndroidRuntime: 	at com.facebook.react.internal.tracing.PerformanceTracer.trace(PerformanceTracer.kt:46)
+12-21 23:20:58.888  5284  5284 E AndroidRuntime: 	at com.facebook.react.internal.tracing.PerformanceTracer.trace(PerformanceTracer.kt:35)
+12-21 23:20:58.888  5284  5284 E AndroidRuntime: 	at com.facebook.react.fabric.mounting.MountItemDispatcher.dispatchPreMountItemsImpl(MountItemDispatcher.kt:378)
+12-21 23:20:58.888  5284  5284 E AndroidRuntime: 	at com.facebook.react.fabric.mounting.MountItemDispatcher.dispatchPreMountItems(MountItemDispatcher.kt:372)
+12-21 23:20:58.888  5284  5284 E AndroidRuntime: 	at com.facebook.react.fabric.FabricUIManager$DispatchUIFrameCallback.doFrameGuarded(FabricUIManager.java:1736)
+12-21 23:20:58.888  5284  5284 E AndroidRuntime: 	at com.facebook.react.uimanager.GuardedFrameCallback.doFrame(GuardedFrameCallback.kt:42)
+12-21 23:20:58.888  5284  5284 E AndroidRuntime: 	at com.facebook.react.modules.core.ReactChoreographer.frameCallback$lambda$0(ReactChoreographer.kt:59)
+12-21 23:20:58.888  5284  5284 E AndroidRuntime: 	at com.facebook.react.modules.core.ReactChoreographer$$ExternalSyntheticLambda0.doFrame(D8$$SyntheticClass:0)
+12-21 23:20:58.888  5284  5284 E AndroidRuntime: 	at android.view.Choreographer$CallbackRecord.run(Choreographer.java:1404)
+12-21 23:20:58.888  5284  5284 E AndroidRuntime: 	at android.view.Choreographer$CallbackRecord.run(Choreographer.java:1415)
+12-21 23:20:58.888  5284  5284 E AndroidRuntime: 	at android.view.Choreographer.doCallbacks(Choreographer.java:1015)
+12-21 23:20:58.888  5284  5284 E AndroidRuntime: 	at android.view.Choreographer.doFrame(Choreographer.java:941)
+12-21 23:20:58.888  5284  5284 E AndroidRuntime: 	at android.view.Choreographer$FrameDisplayEventReceiver.run(Choreographer.java:1389)
+12-21 23:20:58.888  5284  5284 E AndroidRuntime: 	at android.os.Handler.handleCallback(Handler.java:959)
+12-21 23:20:58.888  5284  5284 E AndroidRuntime: 	at android.os.Handler.dispatchMessage(Handler.java:100)
+12-21 23:20:58.888  5284  5284 E AndroidRuntime: 	at android.os.Looper.loopOnce(Looper.java:232)
+12-21 23:20:58.888  5284  5284 E AndroidRuntime: 	at android.os.Looper.loop(Looper.java:317)
+12-21 23:20:58.888  5284  5284 E AndroidRuntime: 	at android.app.ActivityThread.main(ActivityThread.java:8705)
+12-21 23:20:58.888  5284  5284 E AndroidRuntime: 	at java.lang.reflect.Method.invoke(Native Method)
+12-21 23:20:58.888  5284  5284 E AndroidRuntime: 	at com.android.internal.os.RuntimeInit$MethodAndArgsCaller.run(RuntimeInit.java:580)
+12-21 23:20:58.888  5284  5284 E AndroidRuntime: 	at com.android.internal.os.ZygoteInit.main(ZygoteInit.java:886)
+12-21 23:21:26.872  5485  5485 F libc    : Fatal signal 6 (SIGABRT), code 0 (SI_USER) in tid 5485 (com.helloworld), pid 5485 (com.helloworld)
+12-21 23:21:27.281  5513  5513 F DEBUG   : *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** ***
+12-21 23:21:27.281  5513  5513 F DEBUG   : Build fingerprint: 'Android/sdk_phone64_x86_64/emu64x:15/AE3A.240806.019/12368160:userdebug/test-keys'
+12-21 23:21:27.281  5513  5513 F DEBUG   : Revision: '0'
+12-21 23:21:27.281  5513  5513 F DEBUG   : ABI: 'x86_64'
+12-21 23:21:27.281  5513  5513 F DEBUG   : Timestamp: 2026-12-21 23:21:26.988831245+0000
+12-21 23:21:27.281  5513  5513 F DEBUG   : Process uptime: 1s
+12-21 23:21:27.281  5513  5513 F DEBUG   : Cmdline: com.helloworld
+12-21 23:21:27.281  5513  5513 F DEBUG   : pid: 5485, tid: 5485, name: com.helloworld  >>> com.helloworld <<<
+12-21 23:21:27.281  5513  5513 F DEBUG   : uid: 10157
+12-21 23:21:27.281  5513  5513 F DEBUG   : signal 6 (SIGABRT), code 0 (SI_USER), fault addr --------
+12-21 23:21:27.281  5513  5513 F DEBUG   :     rax 00000000000000ca  rbx 0000000000000000  rcx 000070cee368ef58  rdx 0000000000000000
+12-21 23:21:27.281  5513  5513 F DEBUG   :     r8  0000000000000000  r9  000070ccffffffff  r10 0000000000000000  r11 0000000000000246
+12-21 23:21:27.281  5513  5513 F DEBUG   :     r12 000070cee5d09018  r13 0000000000000000  r14 0000000000000000  r15 000070ccebcb78a0
+12-21 23:21:27.281  5513  5513 F DEBUG   :     rdi 000070ccebcb78a0  rsi 0000000000000089
+12-21 23:21:27.281  5513  5513 F DEBUG   :     rbp 0000000000000089  rsp 00007ffc6d3b4d48  rip 000070cee368ef56
+12-21 23:21:27.281  5513  5513 F DEBUG   : 35 total frames
+12-21 23:21:27.281  5513  5513 F DEBUG   : backtrace:
+12-21 23:21:27.281  5513  5513 F DEBUG   :       #00 pc 0000000000081f56  /apex/com.android.runtime/lib64/bionic/libc.so (syscall+22) (BuildId: eb58b4d427279994f00c0e1818477e4f)
+12-21 23:21:27.281  5513  5513 F DEBUG   :       #01 pc 000000000005f07a  /apex/com.android.runtime/lib64/bionic/libc.so (__futex_wait_ex(void volatile*, bool, int, bool, timespec const*)+154) (BuildId: eb58b4d427279994f
+12-21 23:21:27.281  5513  5513 F DEBUG   :       #02 pc 000000000006c8a2  /apex/com.android.runtime/lib64/bionic/libc.so (pthread_cond_wait+50) (BuildId: eb58b4d427279994f00c0e1818477e4f)
+12-21 23:21:27.281  5513  5513 F DEBUG   :       #03 pc 00000000000acf6e  /system/lib64/libc++.so (std::__1::condition_variable::wait(std::__1::unique_lock<std::__1::mutex>&)+14) (BuildId: 756a4b12135b6afbd218ce56105fca7
+12-21 23:21:27.281  5513  5513 F DEBUG   :       #04 pc 00000000000ad6da  /system/lib64/libc++.so (std::__1::__assoc_sub_state::copy()+74) (BuildId: 756a4b12135b6afbd218ce56105fca791f3c52be)
+12-21 23:21:27.281  5513  5513 F DEBUG   :       #05 pc 00000000000ad935  /system/lib64/libc++.so (std::__1::future<void>::get()+21) (BuildId: 756a4b12135b6afbd218ce56105fca791f3c52be)
+12-21 23:21:27.281  5513  5513 F DEBUG   :       #06 pc 000000000025c70d  /system/lib64/libhwui.so (android::uirenderer::renderthread::RenderProxy::setStopped(bool)+397) (BuildId: 35d37af4b0a83cc5d3a054e91ea6e9af)
+12-21 23:21:27.281  5513  5513 F DEBUG   :       #07 pc 00000000001f7ddf  /system/framework/x86_64/boot-framework.oat (art_jni_trampoline+127) (BuildId: bc047a67a4076b80992fbdfabdfba12acbd1924a)
+12-21 23:21:27.281  5513  5513 F DEBUG   :       #08 pc 00000000007292ab  /system/framework/x86_64/boot-framework.oat (android.view.ViewRootImpl.draw+2507) (BuildId: bc047a67a4076b80992fbdfabdfba12acbd1924a)
+12-21 23:21:27.281  5513  5513 F DEBUG   :       #09 pc 000000000072e240  /system/framework/x86_64/boot-framework.oat (android.view.ViewRootImpl.performDraw+512) (BuildId: bc047a67a4076b80992fbdfabdfba12acbd1924a)
+
