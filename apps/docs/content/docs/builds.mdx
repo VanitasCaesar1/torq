@@ -7,6 +7,8 @@ description: "Build and sign a store app, upload it to TestFlight or Google Play
 
 Uploads go to testers only: the internal track of Google Play and TestFlight. Torq makes no production releases. The first upload of a new app to each store is a manual step; see [Uploading to Play](#uploading-to-play) and [Uploading to TestFlight](#uploading-to-testflight).
 
+A store build is not a sim build. To try an update before you publish it, [`torq sim build`](/docs/sims#the-sim-build) makes a test build that trusts a throwaway key; `torq build`, `torq submit upload` and `torq binaries register` refuse it.
+
 ## Coming from EAS
 
 | EAS | Torq |

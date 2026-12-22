@@ -3,7 +3,7 @@ title: Getting started
 description: "Deploy the Torq server to your Cloudflare account and prepare an existing NitroUI app. React Native apps start on their own page."
 ---
 
-Torq ships JavaScript-only updates to NitroUI apps without a store release, and counts how each update behaves on devices. It targets apps built with NitroUI 0.3.x. React Native and Expo apps use the same server and CLI with `react-native-torq`; start with [React Native and Expo](/docs/react-native). To build and sign store apps and upload them to TestFlight or Google Play too, see [Builds and store uploads](/docs/builds).
+Torq ships JavaScript-only updates to NitroUI apps without a store release, and counts how each update behaves on devices. It targets apps built with NitroUI 0.3.x. React Native and Expo apps use the same server and CLI with `react-native-torq`; start with [React Native and Expo](/docs/react-native). To try an update on an Android emulator or phone before any user gets it, see [Simulators](/docs/sims). To build and sign store apps and upload them to TestFlight or Google Play too, see [Builds and store uploads](/docs/builds).
 
 ## Before you start
 
@@ -72,4 +72,4 @@ Updates need a binary that contains Torq. Release the app as you normally do, or
 bunx torq publish
 ```
 
-The CLI builds, signs and uploads the update for iOS and Android. Devices download it on their next launch and run it from the launch after that. See [Publishing](/docs/publishing).
+The CLI builds, signs and uploads the update for iOS and Android. Devices download it on their next launch and run it from the launch after that. See [Publishing](/docs/publishing). To try an update on an Android emulator or phone before you publish it, run [`torq sim check`](/docs/sims).
