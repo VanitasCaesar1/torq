@@ -24,7 +24,7 @@ import { SIM_IMAGE } from '../packages/torq-cli/src/sim/host/compose'
 import { saveHost } from '../packages/torq-cli/src/sim/host/hosts'
 import { GATE_PORT, SLOT_PORT } from '../packages/torq-cli/src/sim/host/protocol'
 import type { SimResult } from '../packages/torq-cli/src/sim/types'
-import { openViewer } from './lib/live-viewer'
+import { closeViewers, openViewer } from './lib/live-viewer'
 import { createProofApp, type ProofCode, type ProofFramework } from './lib/proof-app'
 
 const { values } = parseArgs({
@@ -146,6 +146,24 @@ interface Outcome {
   problems: string[]
 }
 
+/** What the sim was like after a case that went wrong: its screen, what crashed on it and its network. */
+async function keepLook(id: string): Promise<void> {
+  const folder = join(RESULTS, `${id}-wrong`)
+  await mkdir(folder, { recursive: true })
+  const ask = (...args: string[]): string[] => ['timeout', '20', ...adb(...args)]
+  const picture = Bun.spawn(ask('exec-out', 'screencap', '-p'), { cwd: HOST, stdout: 'pipe', stderr: 'ignore' })
+  await writeFile(join(folder, 'screen.png'), await new Response(picture.stdout).bytes())
+  for (const [name, command] of [
+    ['crashes', 'logcat -b crash -d'],
+    ['log', 'logcat -d -v threadtime'],
+    ['windows', 'dumpsys window windows; dumpsys activity activities'],
+    ['network', 'settings get global airplane_mode_on; cmd wifi status; dumpsys connectivity | head -150'],
+  ] as const) {
+    const { out } = await run(`${id}, ${name}`, ask('shell', command), { cwd: HOST, secret: true })
+    await writeFile(join(folder, `${name}.txt`), out)
+  }
+}
+
 /** Runs a case. One that throws is wrong, and the next still runs. */
 async function proves(id: string, what: string, body: () => Promise<Outcome>): Promise<void> {
   const started = Date.now()
@@ -153,8 +171,11 @@ async function proves(id: string, what: string, body: () => Promise<Outcome>): P
     got: 'did not finish',
     problems: [error instanceof Error ? error.message.slice(-1500) : String(error)],
   }))
+  closeViewers()
   const passed = problems.length === 0
   const seconds = Math.round((Date.now() - started) / 1000)
+  // Before the first check there is no sim to look at.
+  if (!passed && id !== 'H7') await keepLook(id).catch(() => undefined)
   rows.push({ id, what, passed, got: passed ? got : `${got}: ${problems.join('; ')}`, seconds })
   console.log(`${passed ? 'ok  ' : 'WRONG'} ${id}: ${got}${passed ? '' : `\n  ${problems.join('\n  ')}`}`)
   await writeFile(join(RESULTS, 'results.json'), `${JSON.stringify(rows, null, 2)}\n`)
