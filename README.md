@@ -91,6 +91,18 @@ Eight packages, one repo:
   framework id. Private, bundled into the CLI.
 - [`torq-dashboard`](packages/torq-dashboard): the web app the console Worker serves. Private, shipped inside the CLI.
 
+## Try an update before users get it
+
+```sh
+bunx torq sim check --serial emulator-5554
+```
+
+`torq sim check` runs the update your checkout would publish on a real Android build of the app, on an emulator or a
+phone, and says whether it is healthy. It publishes nothing. If your computer can't run an emulator, a sim host on your
+own Linux server can, with a live page where you or an AI agent use the app. Android only. See
+[Simulators](https://torq.vestapowered.in/docs/sims/), [Sim host](https://torq.vestapowered.in/docs/sim-host/) and
+[Sims for agents](https://torq.vestapowered.in/docs/sims-for-agents/).
+
 ## Set up an existing app
 
 You need a NitroUI 0.3.x app (its iOS build needs Xcode 27), a Cloudflare account with R2 enabled, Bun 1.4 or later
@@ -193,9 +205,10 @@ on it.
 ## Documentation
 
 - [Website and docs](https://torq.vestapowered.in/): getting started, client setup, React Native and Expo,
-  publishing, builds and store uploads, update assets, framework pin, rollouts and rollbacks, guarded rollouts,
-  experiments, insights, errors and source maps, the console, checks and alerts, Knock, notifications, feedback,
-  self-hosting and costs, self-hosting on Docker, moving to Docker, how it works, CLI reference and limitations.
+  publishing, builds and store uploads, simulators, sim host, sims for agents, update assets, framework pin, rollouts
+  and rollbacks, guarded rollouts, experiments, insights, errors and source maps, the console, checks and alerts,
+  Knock, notifications, feedback, self-hosting and costs, self-hosting on Docker, moving to Docker, how it works, CLI
+  reference and limitations.
   Also as [llms.txt](https://torq.vestapowered.in/llms.txt) for coding agents.
 - [docs/designs/torq.md](docs/designs/torq.md): the design, with the verification plan.
 - [e2e/README.md](e2e/README.md) and [e2e/RESULTS.md](e2e/RESULTS.md): the end-to-end harness and its latest results.
