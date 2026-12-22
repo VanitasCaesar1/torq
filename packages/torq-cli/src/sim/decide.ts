@@ -184,7 +184,11 @@ export function settle(attempts: readonly Attempt[]): Verdict | null {
     if (!inDoubt(last) || failedBefore) return verdict
     return attempts.length < MAX_ATTEMPTS ? null : { result: 'inconclusive', reason: 'unstable' }
   }
-  if (failedBefore) return { result: 'inconclusive', reason: 'unstable' }
+  if (failedBefore) {
+    // An app that died as built never ran the update, so that run says nothing about it.
+    const updateRan = last.result !== 'broken_before_update'
+    return updateRan || attempts.length >= MAX_ATTEMPTS ? { result: 'inconclusive', reason: 'unstable' } : null
+  }
   return inDoubt(last) && attempts.length === 1 ? null : verdict
 }
 
