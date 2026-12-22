@@ -1049,6 +1049,9 @@ config from dropping the forward or handing it to a `ControlMaster`'s process, s
 `ssh` writes a note about `TCP_NODELAY` for each connection to a socket, which Torq leaves out of what it passes on.
 Torq waits up to 2 minutes for the socket to accept, and then 15 seconds for `/v1/health` through it.
 
+Requests to `127.0.0.1` go past the proxy that `http_proxy` names, which would read the token: at its start Torq adds
+`127.0.0.1` to `no_proxy` and `NO_PROXY` for itself and what it starts.
+
 `torq sim open`, `torq sim agent` and `torq sim check --keep` need the tunnel after they return, and an agent can't
 use a command that never ends. So on an SSH host they leave one behind: a process of Torq's own that holds the `ssh`,
 one per host, with a record in `.torq/sim/tunnels/`. When a laptop slept or changed its network, it starts `ssh` again
@@ -1162,7 +1165,7 @@ evidence has no video until pull request 9 adds the recorder.
     *   `host-check.test.ts`: a whole check against a slot with a simulated sim, and an order without an update.
     *   `host-tunnel.test.ts`, with a stand-in for `ssh`: one for each host, started again on the same port, ended
         with the last session, cleaned up after a kill.
-    *   `out-secret.test.ts`: only the commands on its list print a token.
+    *   `proxy.test.ts`: `127.0.0.1` past a proxy.
 14. **`scripts/sim-host-proof.ts`** (Create), **`.github/workflows/ci.yml`** (Modify). On a KVM machine: the compose
     folder starts, a check with `--keep` gives its result, a second one right after it replaces it and gives its own,
     S8's list of addresses is out of reach for the app and for `box`, `box` can't look up a name, no process of root
