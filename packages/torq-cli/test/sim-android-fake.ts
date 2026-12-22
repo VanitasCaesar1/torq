@@ -1,9 +1,11 @@
 // An Android that takes scrcpy's control messages as a real one does, on a clock of its own: the clipboard is one
 // value, a paste reads it when the app gets to the paste key, which is a while after it was set, the app takes one
-// input after another, and input older than 10 seconds is dropped.
+// input after another, and input older than 10 seconds is dropped. The server takes one message after another, and
+// waits for the app when it is asked for the clipboard. A character takes what it took on a GitHub runner.
 import type { Timers } from '../src/sim/host/slot/input'
+import type { Answer } from '../src/sim/scrcpy/control'
 
-const TYPE_MS = 70
+const TYPE_MS = 180
 const STALE_MS = 10_000
 const ACK_MS = 5
 
@@ -13,15 +15,20 @@ export class FakeAndroid {
   clipboard = ''
   /** How long the app takes to paste. */
   pasteMs = 400
-  /** Whether the server answers a clipboard message. */
+  /** How long after that it reads the clipboard. A page in a web view asks for it later. */
+  lateMs = 0
+  /** Whether the server answers. */
   answers = true
   /** Every clipboard that was set. */
   readonly pasted: string[] = []
-  /** Says that a clipboard was set, as the slot hears it. */
-  onAck: (sequence: bigint) => void = () => undefined
+  /** What the server says, as the slot hears it. */
+  onAnswer: (answer: Answer) => void = () => undefined
 
   now = 0
   private freeAt = 0
+  /** What the server has not taken yet, while it waits for the app. */
+  private messages: Uint8Array[] = []
+  private waiting = false
   private readonly waits = new Set<{ at: number; run: () => void }>()
 
   readonly timers: Timers = {
@@ -47,15 +54,24 @@ export class FakeAndroid {
   }
 
   /** One input for the app, which takes `cost` for it. */
-  private input(cost: number, run: () => void): void {
+  private input(cost: number, run: () => unknown): void {
     const arrived = this.now
     const starts = Math.max(this.now, this.freeAt)
     if (starts - arrived > STALE_MS) return
     this.freeAt = starts + cost
-    this.timers.after(this.freeAt - this.now, run)
+    this.timers.after(this.freeAt - this.now, () => void run())
   }
 
   write = (message: Uint8Array): void => {
+    this.messages.push(message)
+    this.take()
+  }
+
+  private take(): void {
+    while (!this.waiting && this.messages.length > 0) this.handle(this.messages.shift() as Uint8Array)
+  }
+
+  private handle(message: Uint8Array): void {
     const view = new DataView(message.buffer, message.byteOffset, message.byteLength)
     const read = (from: number): string => new TextDecoder().decode(message.subarray(from))
     if (message[0] === 1) {
@@ -64,8 +80,17 @@ export class FakeAndroid {
       const sequence = view.getBigUint64(1)
       this.clipboard = read(14)
       this.pasted.push(this.clipboard)
-      if (message[9] === 1) this.input(this.pasteMs, () => void (this.field += this.clipboard))
-      if (sequence !== 0n && this.answers) this.timers.after(ACK_MS, () => this.onAck(sequence))
+      const paste = (): void => void (this.field += this.clipboard)
+      const late = (): unknown => this.timers.after(this.lateMs, paste)
+      if (message[9] === 1) this.input(this.pasteMs, this.lateMs === 0 ? paste : late)
+      if (sequence !== 0n && this.answers) this.timers.after(ACK_MS, () => this.onAnswer({ t: 'set', sequence }))
+    } else if (message[0] === 8) {
+      this.waiting = true
+      this.timers.after(Math.max(this.now, this.freeAt) - this.now + ACK_MS, () => {
+        this.waiting = false
+        if (this.answers) this.onAnswer({ t: 'clipboard' })
+        this.take()
+      })
     } else if (message[0] === 0 && message[1] === 0) {
       const code = view.getUint32(2)
       if (code === 66) this.input(TYPE_MS, () => void (this.field += '\n'))

@@ -544,14 +544,18 @@ describe('a check on a slot', () => {
     type('é')
     type('ü')
     while (live.written.length === 0) await Bun.sleep(2)
-    // The server's answer lets the next one follow.
-    live.options.onAck?.(1n)
-    while (live.written.length < 2) await Bun.sleep(5)
+    // The server's two answers let the next one follow.
+    live.options.onAnswer?.({ t: 'set', sequence: 1n })
+    live.options.onAnswer?.({ t: 'clipboard' })
+    while (live.written.length < 4) await Bun.sleep(5)
     type('ö')
     gate.socket.send('{"t":"free-agent"}')
-    live.options.onAck?.(2n)
+    live.options.onAnswer?.({ t: 'set', sequence: 2n })
+    live.options.onAnswer?.({ t: 'clipboard' })
     await Bun.sleep(900)
-    expect(live.written.map((bytes) => new TextDecoder().decode(bytes.subarray(14)))).toEqual(['é', 'ü'])
+    expect(live.written.map((bytes) => bytes[0])).toEqual([9, 8, 9, 8])
+    const texts = live.written.filter((bytes) => bytes[0] === 9)
+    expect(texts.map((bytes) => new TextDecoder().decode(bytes.subarray(14)))).toEqual(['é', 'ü'])
   })
 
   test('starts agent-device for the gate only once the session is open', async () => {

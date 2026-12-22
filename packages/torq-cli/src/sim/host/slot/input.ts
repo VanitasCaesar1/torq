@@ -3,7 +3,16 @@
 //
 // The sim's clipboard is one value, and an app reads it when it gets to the paste key, not when the value is set. So one
 // paste goes at a time, and what comes after it waits in one queue, which keeps the order of text, keys and new touches.
-import { ACTION, clipboardMessage, keyMessage, scrollMessage, textMessage, touchMessage } from '../../scrcpy/control'
+import {
+  ACTION,
+  askClipboardMessage,
+  clipboardMessage,
+  keyMessage,
+  scrollMessage,
+  textMessage,
+  touchMessage,
+  type Answer,
+} from '../../scrcpy/control'
 import type { DroppedInput, Input, Key, SettingInput } from '../protocol'
 
 /** The stream that takes input now, and the size of its pictures. */
@@ -15,17 +24,17 @@ export interface Target {
 
 /** A text up to this long is typed. Typing is slow, and Android drops input that waited 10 seconds. */
 const TYPED_AT_ONCE = 20
-/** What one typed character or one key takes on a sim. */
-const TYPE_MS = 70
+/** What one typed character or one key takes on a slow sim, one that draws in software. It can be 70 ms elsewhere. */
+const TYPE_MS = 200
 /** Android drops what has waited longer. */
 const STALE_MS = 10_000
 /**
- * The server answers when it has set the clipboard and queued the paste key, not when the app has read the clipboard.
- * On a sim that draws in software, typing lost letters with one paste every 200 ms and none with one every 400 ms.
+ * A web view reads the clipboard a moment after it has handled the paste key, and nothing says when. With 4 busy
+ * programs beside it on a GitHub runner, a wait of 200 ms lost up to 4 pastes of 80, and one of 600 ms none.
  */
 const PASTE_SETTLE_MS = 600
-/** A server that does not answer holds nothing up for longer than this. */
-const ACK_MS = 2000
+/** An app that does not answer holds nothing up for longer than this: Android has dropped the paste key by then. */
+const READ_MS = 12_000
 /** What may wait. A text that waits is joined to the one before it, so only the characters bound a long paste. */
 const QUEUE_ENTRIES = 200
 const QUEUE_CHARS = 20_000
@@ -98,10 +107,10 @@ export class SlotInput {
   private readonly dropped: (why: DroppedInput) => void
   /** Empty unless a paste is pending. */
   private queue: Waiting[] = []
-  /** The paste that the app may not have read yet. */
-  private paste: { sequence: bigint; cancel: () => void } | null = null
+  /** The paste that the app may not have read yet. `set` once the server has set its clipboard. */
+  private paste: { sequence: bigint; set: boolean; cancel: () => void } | null = null
   private pastes = 0n
-  /** When the sim has typed all it was given, keys too. A paste key waits behind them. */
+  /** When the sim has typed all it was given, keys too, by the slot's guess. */
   private typedUntil = 0
   /** Something did not fit: nothing more is taken until the queue is empty, so no Enter follows half a text. */
   private full = false
@@ -135,11 +144,20 @@ export class SlotInput {
     return !this.queue.some((one) => one.t === 'touch' && one.id === input.id)
   }
 
-  /** The server has set the clipboard of this sequence. */
-  acked(sequence: bigint): void {
-    if (this.paste?.sequence !== sequence) return
-    this.paste.cancel()
-    this.settle(sequence, PASTE_SETTLE_MS)
+  /**
+   * The server sets the clipboard, says so, and then sends the one that was asked for, once the app has handled the
+   * paste key. An answer that is late, to the paste before, comes before this one's clipboard is set.
+   */
+  answered(answer: Answer): void {
+    const paste = this.paste
+    if (paste === null) return
+    if (answer.t === 'set') paste.set ||= answer.sequence === paste.sequence
+    else if (paste.set) {
+      paste.cancel()
+      // It has handled what was typed before that too.
+      this.typedUntil = 0
+      this.settle(paste.sequence, PASTE_SETTLE_MS)
+    }
   }
 
   /**
@@ -161,6 +179,9 @@ export class SlotInput {
   restarted(): void {
     this.tellLost()
     this.lift()
+    // The answers to it went with the stream before.
+    this.paste?.cancel()
+    this.paste = null
   }
 
   /** The session is over: nothing more is sent. */
@@ -204,8 +225,7 @@ export class SlotInput {
   }
 
   private settle(sequence: bigint, ms: number): void {
-    const typing = this.typing() - this.timers.now()
-    this.paste = { sequence, cancel: this.timers.after(typing + ms, () => this.next()) }
+    this.paste = { sequence, set: false, cancel: this.timers.after(ms, () => this.next()) }
   }
 
   /** When the sim has typed what it was given: now, when it has already. */
@@ -261,6 +281,7 @@ export class SlotInput {
     }
     const sequence = ++this.pastes
     target.write(clipboardMessage({ sequence, paste: true, text }))
-    this.settle(sequence, ACK_MS)
+    target.write(askClipboardMessage())
+    this.settle(sequence, READ_MS)
   }
 }

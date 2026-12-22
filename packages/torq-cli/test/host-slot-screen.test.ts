@@ -6,7 +6,7 @@ import { SlotInput, type Target } from '../src/sim/host/slot/input'
 import { LIVE_ENCODER, Screen } from '../src/sim/host/slot/screen'
 import { settingsQueue } from '../src/sim/host/slot/settings'
 import { ENCODER } from '../src/sim/record'
-import { clipboardMessage, textMessage } from '../src/sim/scrcpy/control'
+import { askClipboardMessage, clipboardMessage, textMessage } from '../src/sim/scrcpy/control'
 import { config, FakeStreams, picture, session } from './host-video-fake'
 
 // ---- Input --------------------------------------------------------------------------------------------------------
@@ -104,7 +104,11 @@ describe('input', () => {
     const made = sim()
     const texts = ['hello', 'नमस्ते', 'ok 👍', 'two\nlines']
     for (const text of texts) made.input.apply({ t: 'text', text } satisfies Input)
-    expect(made.written).toEqual([textMessage('hello'), clipboardMessage({ sequence: 1n, paste: true, text: 'नमस्ते' })])
+    expect(made.written).toEqual([
+      textMessage('hello'),
+      clipboardMessage({ sequence: 1n, paste: true, text: 'नमस्ते' }),
+      askClipboardMessage(),
+    ])
     // The other two wait for the app to read that one.
     made.input.close()
   })
@@ -171,7 +175,7 @@ function screen(firstPictureMs?: number) {
     send: (message) => sent.push(message),
     onOpened: () => told.push('opened'),
     onStarted: () => told.push('started'),
-    onAck: (sequence) => told.push(`set ${sequence}`),
+    onAnswer: (answer) => told.push(answer.t === 'set' ? `set ${answer.sequence}` : answer.t),
     onFailed: (message) => told.push(message),
     ...(firstPictureMs === undefined ? {} : { firstPictureMs }),
   })
@@ -183,15 +187,15 @@ function screen(firstPictureMs?: number) {
 const settled = () => Bun.sleep(1)
 
 describe('the screen', () => {
-  test("says that a clipboard is set, for the live stream's answers only", async () => {
+  test('passes on the answers of the live stream only', async () => {
     const made = screen()
     await made.screen.live()
     const first = made.last()
-    first.options.onAck?.(1n)
+    first.options.onAnswer?.({ t: 'set', sequence: 1n })
     await made.screen.live()
-    first.options.onAck?.(2n)
-    made.last().options.onAck?.(3n)
-    expect(made.told).toEqual(['set 1', 'set 3'])
+    first.options.onAnswer?.({ t: 'set', sequence: 2n })
+    made.last().options.onAnswer?.({ t: 'clipboard' })
+    expect(made.told).toEqual(['set 1', 'clipboard'])
   })
 
   test('sends one settings message for each config, with its size, and then the pictures', async () => {
