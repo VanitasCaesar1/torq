@@ -129,6 +129,13 @@ test('those who watch can not shut a person out', async () => {
   expect((await enter((await linked({ kind: 'p' })).secret)).status).toBe(200)
 })
 
+test('a link that was used up does not keep others out of a new one', async () => {
+  const spent = (await linked({ kind: 'w' })).secret
+  for (let round = 0; round < 10; round++) await Promise.all(Array.from({ length: 50 }, () => enter(spent)))
+  expect(await code(await enter(spent))).toBe('busy')
+  expect((await enter((await linked({ kind: 'w' })).secret)).status).toBe(200)
+})
+
 describe('the cookie', () => {
   test('is for one session, for no script and for no other site', async () => {
     const { secret } = await linked({ kind: 'p' })
@@ -269,6 +276,15 @@ describe('the end of a session', () => {
     expect((await browse(opens, `/v1/sessions/${id}`)).status).toBe(200)
     gate.advance(2000)
     expect((await browse(opens, `/v1/sessions/${id}`)).status).toBe(401)
+  })
+
+  test('ends the report’s address with the token that asked for it', async () => {
+    await end()
+    const answer = await gate.call(`/v1/sessions/${id}/report`, agent, { method: 'POST' })
+    const path = ((await answer.json()) as { url: string }).url.slice(gate.url.length)
+    expect((await gate.call(path)).status).toBe(200)
+    await gate.command(['--revoke', 'ci'])
+    expect((await gate.call(path)).status).toBe(404)
   })
 
   test('gives the report an address that nobody can guess, for an hour', async () => {

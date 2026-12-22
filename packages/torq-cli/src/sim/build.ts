@@ -560,6 +560,8 @@ export async function makeSimBuild(
 
     const at = info.binaryVersion.lastIndexOf('/')
     const bytes = new Uint8Array(await readFile(apk))
+    // It lies where a release APK goes, and someone could hand that file out.
+    await rm(apk, { force: true })
     const record: SimBuildInfo = {
       v: 1,
       appId: config.appId,

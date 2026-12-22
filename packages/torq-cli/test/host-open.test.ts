@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { realCliDeps } from '../src/cli'
 import { saveHost } from '../src/sim/host/hosts'
 import type { Session } from '../src/sim/host/protocol'
-import { project, torq, world, type Ran, type World } from './host-cli-helpers'
+import { project, torq, world, type Ran, type World, forwards, keeperAt } from './host-cli-helpers'
 import { fakeSlot, ordered, testGate, until, type FakeSlot, type TestGate } from './host-gate-fake'
 
 let gate: TestGate
@@ -116,13 +116,17 @@ describe('torq sim open', () => {
   test('on an SSH host, the page uses the tunnel that stays', async () => {
     const id = await opened()
     const port = Number(new URL(gate.url).port)
-    const ports = [port, port]
     let keepers = 0
     on.deps.tunnel = {
       ...realCliDeps.simHost.tunnel,
-      freePort: async () => ports.shift() as number,
-      ssh: () => ({ pid: 4242, exited: new Promise<number>(() => {}), kill: () => undefined }),
-      keeper: () => ({ pid: 4343, unref: () => void keepers++ }),
+      ssh: (argv) => {
+        const stop = forwards(argv, port)
+        return { pid: 4242, exited: new Promise<number>(() => {}), kill: stop }
+      },
+      keeper: (file) => {
+        keeperAt(file, port)
+        return { pid: 4343, unref: () => void keepers++ }
+      },
       processStart: async () => 'then',
       kill: () => {},
     }
