@@ -1,5 +1,6 @@
-// Starts scrcpy's server on a sim and reads its video. The server file is scrcpy's own release build, shipped with Torq
-// and checked by its SHA-256. It needs no root and installs nothing: one file in /data/local/tmp, run by the adb shell.
+// Starts scrcpy's server on a sim, reads its video and, when asked, writes its input. The server file is scrcpy's own
+// release build, shipped with Torq and checked by its SHA-256. It needs no root and installs nothing: one file in
+// /data/local/tmp, run by the adb shell.
 import { randomInt } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { connect, type Socket } from 'node:net'
@@ -20,6 +21,8 @@ export interface VideoOptions {
   maxFps: number
   maxSize: number
   bitRate: number
+  /** Also opens the socket that takes input. */
+  control?: boolean
   /** How long to wait for the server's first byte. A sim that freezes takes the connection and never answers. */
   answerMs?: number
   onItem: (item: StreamItem) => void
@@ -28,11 +31,16 @@ export interface VideoOptions {
 }
 
 export interface Video {
+  /** One control message of `control.ts`. Dropped by a stream without `control`. */
+  write(message: Uint8Array): void
   stop(): Promise<void>
 }
 
-/** The server's arguments. No sound, no input: it only sends pictures. */
-export const serverCommand = (scid: string, options: Pick<VideoOptions, 'maxFps' | 'maxSize' | 'bitRate'>): string =>
+/** The server's arguments. No sound, and input only with `control`. */
+export const serverCommand = (
+  scid: string,
+  options: Pick<VideoOptions, 'maxFps' | 'maxSize' | 'bitRate' | 'control'>,
+): string =>
   [
     `CLASSPATH=${REMOTE}`,
     'app_process / com.genymobile.scrcpy.Server',
@@ -41,7 +49,8 @@ export const serverCommand = (scid: string, options: Pick<VideoOptions, 'maxFps'
     'log_level=warn',
     'tunnel_forward=true',
     'audio=false',
-    'control=false',
+    // With input: the sim's clipboard is not sent back, and a stream does not turn the screen on by itself.
+    ...(options.control ? ['control=true', 'clipboard_autosync=false', 'power_on=false'] : ['control=false']),
     'send_device_meta=false',
     'video_codec=h264',
     `max_size=${options.maxSize}`,
@@ -72,9 +81,11 @@ export async function startVideo(options: VideoOptions): Promise<Video> {
   const server = program.background(['-s', serial, 'shell', serverCommand(scid, options)])
   let stopped = false
   let socket: Socket | null = null
+  let control: Socket | null = null
   const stop = async (): Promise<void> => {
     stopped = true
     socket?.destroy()
+    control?.destroy()
     server.kill()
     await program.run(['-s', serial, 'forward', '--remove', `tcp:${port}`], TIMEOUT_MS).catch(() => undefined)
   }
@@ -88,6 +99,8 @@ export async function startVideo(options: VideoOptions): Promise<Video> {
       socket = await open(port, options.answerMs ?? ANSWER_MS)
       if (socket === null) await Bun.sleep(RETRY_MS)
     }
+    // The server sends the pictures only after the second connection.
+    if (options.control) control = await connectControl(port, options.answerMs ?? ANSWER_MS)
   } catch (error) {
     await stop()
     throw error
@@ -98,6 +111,7 @@ export async function startVideo(options: VideoOptions): Promise<Video> {
     if (ended || stopped) return
     ended = true
     socket?.destroy()
+    control?.destroy()
     options.onEnd(error)
   }
   socket.on('data', (chunk: Buffer) => {
@@ -109,8 +123,36 @@ export async function startVideo(options: VideoOptions): Promise<Video> {
   })
   socket.on('error', (error) => end(error))
   socket.on('close', () => end(null))
-  socket.resume()
-  return { stop }
+  // What the server says about input is read and dropped.
+  control?.on('data', () => undefined)
+  control?.on('error', (error) => end(error))
+  control?.on('close', () => end(null))
+  // Either may have broken while the other was opened.
+  if (socket.destroyed || control?.destroyed) end(null)
+  else socket.resume()
+  return { write: (message) => void control?.write(message), stop }
+}
+
+/** The second connection to the forwarded port, which is the control socket. */
+function connectControl(port: number, answerMs: number): Promise<Socket> {
+  return new Promise((resolve, reject) => {
+    const socket = connect({ port, host: '127.0.0.1', noDelay: true })
+    const fail = (): void => {
+      socket.destroy()
+      reject(new CliError('the screen recorder did not take the connection for input'))
+    }
+    const late = setTimeout(fail, answerMs)
+    // It stays, so that an error before the listeners of the stream is not one nobody takes.
+    socket.on('error', () => undefined)
+    socket.once('error', () => {
+      clearTimeout(late)
+      fail()
+    })
+    socket.once('connect', () => {
+      clearTimeout(late)
+      resolve(socket)
+    })
+  })
 }
 
 /**
@@ -119,7 +161,7 @@ export async function startVideo(options: VideoOptions): Promise<Video> {
  */
 function open(port: number, answerMs: number): Promise<Socket | null> {
   return new Promise((resolve) => {
-    const socket = connect({ port, host: '127.0.0.1' })
+    const socket = connect({ port, host: '127.0.0.1', noDelay: true })
     const fail = (): void => {
       clearTimeout(late)
       socket.destroy()
@@ -131,6 +173,8 @@ function open(port: number, answerMs: number): Promise<Socket | null> {
     socket.once('data', (first: Buffer) => {
       clearTimeout(late)
       socket.pause()
+      // Until the stream takes it, an error must not go unheard.
+      socket.on('error', () => undefined)
       socket.off('error', fail)
       socket.off('close', fail)
       socket.unshift(first)
