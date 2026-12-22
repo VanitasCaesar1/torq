@@ -40,8 +40,8 @@ export interface SshProcess {
 }
 
 export interface TunnelDeps {
-  /** `ssh` with its errors on standard error, so a person sees what it asks and why it fails. */
-  ssh: (argv: string[], env: Env) => SshProcess
+  /** `ssh` with its errors on standard error, so a person sees what it asks and why it fails. `heard` gets them too. */
+  ssh: (argv: string[], env: Env, heard: (text: string) => void) => SshProcess
   /** Starts the process that holds a tunnel after the command has returned. */
   keeper: (file: string, env: Env) => { pid: number; unref(): void }
   /** True when a gate answers at the address. */
@@ -87,13 +87,16 @@ export const KEEPER_COMMAND = 'sim-tunnel'
 const NOISE = /^[gs]etsockopt TCP_NODELAY: [^\n]*\n/gm
 
 /** `ssh`, with what it says passed on without the noise. It has ended once all it said is out. */
-function spawnSsh(argv: string[], env: Env): SshProcess {
+function spawnSsh(argv: string[], env: Env, heard: (text: string) => void): SshProcess {
   const child = Bun.spawn(argv, { env: childEnv(env), stdin: 'ignore', stdout: 'ignore', stderr: 'pipe' })
   const said = child.stderr.getReader()
   const passed = (async () => {
     // `ssh` writes a line at once, so none is cut in two.
-    for (let part = await said.read(); !part.done; part = await said.read())
-      process.stderr.write(new TextDecoder().decode(part.value).replace(NOISE, ''))
+    for (let part = await said.read(); !part.done; part = await said.read()) {
+      const text = new TextDecoder().decode(part.value).replace(NOISE, '')
+      process.stderr.write(text)
+      heard(text)
+    }
   })().catch(() => undefined)
   const exited = child.exited.then(async (code) => {
     // A `ProxyCommand` that stays behind would keep the pipe open.
@@ -135,9 +138,14 @@ export const realTunnelDeps: TunnelDeps = {
 }
 
 /**
- * `ssh` forwards a unix socket, not a port. The settings of the user's config that would leave the socket unmade, or
- * hand it to another `ssh` (a `ControlMaster`), are set here. Who may open the socket is the folder's matter: `ssh`
- * takes `StreamLocalBindMask` from the config even over the command line.
+ * `ssh` forwards a unix socket, not a port. The settings of the user's config that would leave the socket unmade, hand
+ * it to another `ssh` (a `ControlMaster`) or to a process that Torq can not end (`ForkAfterAuthentication`), or keep a
+ * dead connection, are set here. Who may open the socket is the folder's matter: `ssh` takes `StreamLocalBindMask` from
+ * the config even over the command line.
+ * `ExitOnForwardFailure` is off because it counts the config's own `LocalForward`s, whose ports another `ssh` to the
+ * host already holds: the command's own, when a tunnel that stays starts beside it. `startSsh` sees to Torq's socket.
+ * `ssh` before 8.7 does not know `ForkAfterAuthentication`. The first `IgnoreUnknown` it reads is the only one, so this
+ * one stands in for the config's too and must hold all that it may name.
  * `batch` is for an `ssh` without a terminal: it fails where it would ask.
  */
 export const sshArgs = (target: string, socket: string, batch = false): string[] => [
@@ -146,7 +154,11 @@ export const sshArgs = (target: string, socket: string, batch = false): string[]
   '-L',
   `${socket}:127.0.0.1:${GATE_PORT}`,
   '-o',
-  'ExitOnForwardFailure=yes',
+  'IgnoreUnknown=*',
+  '-o',
+  'ForkAfterAuthentication=no',
+  '-o',
+  'ExitOnForwardFailure=no',
   '-o',
   'ClearAllForwardings=no',
   '-o',
@@ -155,6 +167,8 @@ export const sshArgs = (target: string, socket: string, batch = false): string[]
   'ControlPath=none',
   '-o',
   'ServerAliveInterval=15',
+  '-o',
+  'ServerAliveCountMax=3',
   // Without it `ssh` prints a line for each try while no gate listens. A login it refuses still shows.
   '-o',
   'LogLevel=ERROR',
@@ -165,23 +179,32 @@ export const sshArgs = (target: string, socket: string, batch = false): string[]
 
 /** An `ssh` that is running, the socket it is to make, and whether it has ended. */
 function startSsh(target: string, env: Env, deps: TunnelDeps, front: Front, batch = false) {
-  const { socket, remove } = socketFolder()
-  let child: SshProcess
+  const { folder, socket, remove } = socketFolder()
+  let child: SshProcess | undefined
+  const state = {
+    pid: 0,
+    folder,
+    socket,
+    /** It signed in and could not make its socket, for which it does not end. */
+    unbound: false,
+    exit: null as number | null,
+    kill() {
+      child?.kill()
+      remove()
+    },
+  }
   try {
-    child = deps.ssh(sshArgs(target, socket, batch), env)
+    child = deps.ssh(sshArgs(target, socket, batch), env, (text) => {
+      // It names the socket only to say what is wrong with it.
+      if (!text.includes(socket)) return
+      state.unbound = true
+      state.kill()
+    })
   } catch (error) {
     remove()
     throw error
   }
-  const state = {
-    child,
-    socket,
-    exit: null as number | null,
-    kill() {
-      child.kill()
-      remove()
-    },
-  }
+  state.pid = child.pid
   void child.exited.then((code) => {
     state.exit = code
     remove()
@@ -194,15 +217,22 @@ function startSsh(target: string, env: Env, deps: TunnelDeps, front: Front, batc
 const through = (ssh: ReturnType<typeof startSsh> | null): string | null =>
   ssh !== null && ssh.exit === null ? ssh.socket : null
 
+/** The handlers of `onEnd`. */
+const ours = new WeakSet<object>()
+
 /**
- * Ends this process on SIGTERM or SIGHUP, and `end` first, so no `ssh` is left running. Returns what takes it off.
+ * Ends this process on SIGTERM, SIGHUP or SIGINT, and `end` first, so no `ssh` is left running. A Ctrl+C that a command
+ * handles itself, as a check on a host does to end its session, is that command's. Returns what takes it off.
  */
 function onEnd(end: () => void, deps: TunnelDeps): () => void {
-  const handlers = (['SIGTERM', 'SIGHUP'] as const).map((signal) => {
+  const codes = { SIGTERM: 143, SIGHUP: 129, SIGINT: 130 } as const
+  const handlers = (['SIGTERM', 'SIGHUP', 'SIGINT'] as const).map((signal) => {
     const handler = () => {
+      if (signal === 'SIGINT' && process.listeners(signal).some((one) => !ours.has(one))) return
       end()
-      deps.exit(signal === 'SIGTERM' ? 143 : 129)
+      deps.exit(codes[signal])
     }
+    ours.add(handler)
     process.on(signal, handler)
     return () => void process.off(signal, handler)
   })
@@ -235,6 +265,10 @@ export async function openTunnel(target: string, env: Env, deps: TunnelDeps = re
     let until = deps.now() + READY_MS
     let signedIn = false
     for (;;) {
+      if (started.unbound)
+        throw new CliError(
+          `ssh signed in to ${target} but could not make its socket in ${started.folder}. Set TMPDIR to a folder on this computer's own disk`,
+        )
       if (started.exit !== null)
         throw new CliError(`ssh to ${target} ended (exit ${started.exit}). Check that \`ssh ${target}\` works`)
       if (!signedIn && (await accepts(started.socket))) {
@@ -245,7 +279,9 @@ export async function openTunnel(target: string, env: Env, deps: TunnelDeps = re
       if (deps.now() >= until) {
         end()
         throw new CliError(
-          `no gate answered through ssh to ${target}. Check that \`docker compose up -d\` ran on the server`,
+          signedIn
+            ? `no gate answered through ssh to ${target}. Check that \`docker compose up -d\` ran on the server, and that its SSH server allows forwarding (\`AllowTcpForwarding\`)`
+            : `ssh to ${target} did not sign in within 2 minutes. Check that \`ssh ${target}\` works`,
         )
       }
       await deps.sleep(READY_POLL_MS)
@@ -494,8 +530,8 @@ export async function runKeeper(file: string, env: Env, deps: TunnelDeps = realT
       if (ssh === null || (retryAt !== null && deps.now() >= retryAt)) {
         retryAt = null
         ssh = startSsh(record.target, env, deps, front, true)
-        const start = await deps.processStart(ssh.child.pid)
-        if (start !== null) await writePrivate(sshFile(file), JSON.stringify({ pid: ssh.child.pid, start }))
+        const start = await deps.processStart(ssh.pid)
+        if (start !== null) await writePrivate(sshFile(file), JSON.stringify({ pid: ssh.pid, start }))
       }
       await deps.sleep(KEEP_POLL_MS)
       record = await mine()

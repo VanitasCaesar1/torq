@@ -47,6 +47,8 @@ interface World {
   unhealthy: boolean
   /** An `ssh` that is started is still signing in: it has made no socket. */
   signsIn: boolean
+  /** An `ssh` that is started signs in and can not make its socket. It goes on. */
+  unbound: boolean
   /** An `ssh` that is started ends at once, as with a login the server refuses. */
   refuses: boolean
   /** What `exit` was called with. */
@@ -64,10 +66,19 @@ function world(): World {
   let keeper = 5000
   let time = 0
   const made = { ssh: [], keepers: [], table: new Map([[process.pid, 'torq']]) } as unknown as World
-  Object.assign(made, { sessions: [], answers: true, unhealthy: false, refuses: false, exits: [], scale: 1, asked: 0 })
+  Object.assign(made, {
+    unbound: false,
+    sessions: [],
+    answers: true,
+    unhealthy: false,
+    refuses: false,
+    exits: [],
+    scale: 1,
+    asked: 0,
+  })
   made.signsIn = false
   const deps: TunnelDeps = {
-    ssh: (argv) => {
+    ssh: (argv, _, heard) => {
       const socket = /^(.+):127\.0\.0\.1:7788$/.exec(argv[3] as string)?.[1] as string
       let server: ReturnType<typeof Bun.serve> | null = null
       const gate = {
@@ -94,7 +105,9 @@ function world(): World {
           done(code)
         },
       }
-      if (!made.signsIn) signIn()
+      if (made.unbound)
+        void Promise.resolve().then(() => heard(`unix_listener: cannot bind to path ${socket}: Permission denied\r\n`))
+      else if (!made.signsIn) signIn()
       made.table.set(own, `ssh-${own}`)
       made.ssh.push(one)
       stops.push(() => one.end())
@@ -110,8 +123,10 @@ function world(): World {
         ...deps,
         pid: own,
         // A killed keeper starts no ssh.
-        ssh: (argv, env) =>
-          made.table.has(own) ? deps.ssh(argv, env) : { pid: 1, exited: new Promise<number>(() => {}), kill: () => {} },
+        ssh: (argv, env, heard) =>
+          made.table.has(own)
+            ? deps.ssh(argv, env, heard)
+            : { pid: 1, exited: new Promise<number>(() => {}), kill: () => {} },
         now: () => clock,
         sleep: async (ms) => {
           clock += ms * made.scale
@@ -206,7 +221,7 @@ function sent(on: World): () => number {
 }
 
 /** The handlers that `run` added for a signal. */
-async function added(signal: 'SIGTERM' | 'SIGHUP', run: () => Promise<unknown>): Promise<(() => void)[]> {
+async function added(signal: 'SIGTERM' | 'SIGHUP' | 'SIGINT', run: () => Promise<unknown>): Promise<(() => void)[]> {
   const before = new Set(process.listeners(signal))
   await run()
   return process.listeners(signal).filter((one) => !before.has(one)) as (() => void)[]
@@ -216,6 +231,7 @@ describe('a tunnel of one command', () => {
   test.each([
     ['SIGTERM', 143],
     ['SIGHUP', 129],
+    ['SIGINT', 130],
   ] as const)('ends its ssh when Torq gets %s, until it is closed', async (signal, code) => {
     const on = world()
     let tunnel: Awaited<ReturnType<typeof openTunnel>> | undefined
@@ -228,12 +244,46 @@ describe('a tunnel of one command', () => {
     expect(process.listeners(signal)).not.toContain(handler as () => void)
   })
 
+  test('leaves a Ctrl+C to the command that handles it, until that has', async () => {
+    const on = world()
+    let tunnel: Awaited<ReturnType<typeof openTunnel>> | undefined
+    const [handler] = await added('SIGINT', async () => (tunnel = await openTunnel(TARGET, {}, on.deps)))
+    // Two tunnels at once do not take each other for such a command.
+    const [other] = await added('SIGINT', () => openTunnel(TARGET, {}, on.deps))
+    const command = () => {}
+    process.on('SIGINT', command)
+    handler?.()
+    expect(on.ssh[0]?.running).toBe(true)
+    process.off('SIGINT', command)
+    handler?.()
+    expect(on.ssh.map((one) => one.running)).toEqual([false, true])
+    expect(on.exits).toEqual([130])
+    tunnel?.close()
+    for (const signal of ['SIGTERM', 'SIGHUP', 'SIGINT'])
+      for (const one of process.listeners(signal as 'SIGINT').slice(-1))
+        if (signal !== 'SIGINT' || one === other) process.off(signal, one)
+  })
+
+  test('says at once when ssh can not make its socket, for which ssh does not end', async () => {
+    const on = world()
+    on.unbound = true
+    let slept = 0
+    on.deps.sleep = async (ms) => {
+      slept += ms
+      await Bun.sleep(1)
+    }
+    await expect(openTunnel(TARGET, {}, on.deps)).rejects.toThrow('could not make its socket in ')
+    expect(slept).toBeLessThan(1000)
+    expect(on.ssh.map((one) => one.running)).toEqual([false])
+  })
+
   test("is ssh with the design's arguments and the target after --", () => {
     expect(sshArgs('me@vps', '/tmp/x/s')).toEqual([
       ...['ssh', '-N', '-L', '/tmp/x/s:127.0.0.1:7788'],
-      ...['-o', 'ExitOnForwardFailure=yes', '-o', 'ClearAllForwardings=no'],
+      ...['-o', 'IgnoreUnknown=*', '-o', 'ForkAfterAuthentication=no'],
+      ...['-o', 'ExitOnForwardFailure=no', '-o', 'ClearAllForwardings=no'],
       ...['-o', 'ControlMaster=no', '-o', 'ControlPath=none'],
-      ...['-o', 'ServerAliveInterval=15', '-o', 'LogLevel=ERROR', '--', 'me@vps'],
+      ...['-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=3', '-o', 'LogLevel=ERROR', '--', 'me@vps'],
     ])
     expect(() => sshArgs('-oProxyCommand=x', '/tmp/x/s')).toThrow('not an SSH target')
   })
@@ -259,8 +309,8 @@ describe('a tunnel of one command', () => {
   test('says so when ssh ends first, and when no gate answers in time', async () => {
     const on = world()
     const ssh = on.deps.ssh
-    on.deps.ssh = (argv, env) => {
-      const child = ssh(argv, env)
+    on.deps.ssh = (argv, env, heard) => {
+      const child = ssh(argv, env, heard)
       child.kill()
       return child
     }
@@ -280,12 +330,12 @@ describe('a tunnel of one command', () => {
     let time = 0
     on.deps.now = () => time
     on.deps.sleep = async (ms) => void (time += ms)
-    await expect(openTunnel(TARGET, {}, on.deps)).rejects.toThrow('no gate answered')
+    await expect(openTunnel(TARGET, {}, on.deps)).rejects.toThrow('AllowTcpForwarding')
     expect(time).toBe(15_000)
 
     time = 0
     on.signsIn = true
-    await expect(openTunnel(TARGET, {}, on.deps)).rejects.toThrow('no gate answered')
+    await expect(openTunnel(TARGET, {}, on.deps)).rejects.toThrow('did not sign in within 2 minutes')
     expect(time).toBe(120_000)
   })
 })
@@ -365,9 +415,9 @@ describe('the tunnel that stays', () => {
     on.sessions = [{ id: 'aaaa', state: 'open' }]
     const at: number[] = []
     const ssh = on.deps.ssh
-    on.deps.ssh = (argv, env) => {
+    on.deps.ssh = (argv, env, heard) => {
       at.push(on.keeperTime())
-      return ssh(argv, env)
+      return ssh(argv, env, heard)
     }
     const requests = sent(on)
     await keep(on, root, 'aaaa')
@@ -531,19 +581,22 @@ describe("the port is Torq's own", () => {
     tunnel.close()
   })
 
-  test.each(['SIGTERM', 'SIGHUP'] as const)("removes the socket's folder on %s while ssh signs in", async (signal) => {
-    const on = world()
-    on.signsIn = true
-    on.deps.exit = () => {}
-    const before = new Set(process.listeners(signal))
-    const opening = openTunnel(TARGET, {}, on.deps).catch(() => null)
-    await until(() => on.ssh.length === 1)
-    const folder = dirname(on.ssh[0]?.socket as string)
-    const [handler] = process.listeners(signal).filter((one) => !before.has(one)) as (() => void)[]
-    handler?.()
-    expect(existsSync(folder)).toBe(false)
-    await opening
-  })
+  test.each(['SIGTERM', 'SIGHUP', 'SIGINT'] as const)(
+    "removes the socket's folder on %s while ssh signs in",
+    async (signal) => {
+      const on = world()
+      on.signsIn = true
+      on.deps.exit = () => {}
+      const before = new Set(process.listeners(signal))
+      const opening = openTunnel(TARGET, {}, on.deps).catch(() => null)
+      await until(() => on.ssh.length === 1)
+      const folder = dirname(on.ssh[0]?.socket as string)
+      const [handler] = process.listeners(signal).filter((one) => !before.has(one)) as (() => void)[]
+      handler?.()
+      expect(existsSync(folder)).toBe(false)
+      await opening
+    },
+  )
 
   test('the keeper holds it while ssh is away, and it works again after', async () => {
     const on = world()
@@ -631,25 +684,46 @@ test('what ssh says is passed on, without its note on each connection', async ()
   process.stderr.write = ((text: string) => said.push(text) > 0) as typeof process.stderr.write
   try {
     const lines = 'setsockopt TCP_NODELAY: Operation not supported on socket\\r\\nPermission denied (publickey).\\r\\n'
-    const child = realTunnelDeps.ssh(['sh', '-c', `printf '${lines}' >&2; exit 255`], process.env)
+    let heard = ''
+    const argv = ['sh', '-c', `printf '${lines}' >&2; exit 255`]
+    const child = realTunnelDeps.ssh(argv, process.env, (text) => (heard += text))
     expect(await child.exited).toBe(255)
+    expect(heard).toBe('Permission denied (publickey).\r\n')
   } finally {
     process.stderr.write = write
   }
   expect(said.join('')).toBe('Permission denied (publickey).\r\n')
 })
 
+/** `UseKeychain` is a word of Apple's `ssh` only, and `NotAWord` of none: a config may name such words to be ignored. */
+const CONFIG = `Host *
+  IgnoreUnknown UseKeychain,NotAWord
+  UseKeychain yes
+  NotAWord yes
+  ClearAllForwardings yes
+  ControlMaster auto
+  ControlPath /tmp/m-%C
+  LocalForward 5432 localhost:5432
+  ExitOnForwardFailure yes
+  ForkAfterAuthentication yes
+  ServerAliveCountMax 1000
+`
+
 describe('with the real ssh', () => {
   test.skipIf(Bun.which('ssh') === null)('takes the socket, whatever the config says', async () => {
     const folder = await mkdtemp(join(tmpdir(), 'torq-ssh-config-'))
     const config = join(folder, 'config')
-    writeFileSync(config, 'Host *\n  ClearAllForwardings yes\n  ControlMaster auto\n  ControlPath /tmp/m-%C\n')
+    writeFileSync(config, CONFIG)
     const made = socketFolder()
     const [, ...args] = sshArgs('me@vps', made.socket)
     const child = Bun.spawn(['ssh', '-G', '-F', config, ...args], { stdout: 'pipe', stderr: 'ignore' })
     const said = (await new Response(child.stdout).text()).split('\n')
     expect(said).toContain(`localforward ${made.socket} [127.0.0.1]:7788`)
-    expect(said).toContain('exitonforwardfailure yes')
+    // The config's own forward stays, so it must not end `ssh` when its port is taken.
+    expect(said).toContain('localforward 5432 [localhost]:5432')
+    expect(said).toContain('exitonforwardfailure no')
+    expect(said).toContain('forkafterauthentication no')
+    expect(said).toContain('serveralivecountmax 3')
     expect(said).toContain('clearallforwardings no')
     expect(said).toContain('controlmaster false')
     expect(said.some((line) => line.startsWith('controlpath') && line !== 'controlpath none')).toBe(false)
