@@ -633,6 +633,7 @@ Text, to the page:
 | `log` | `{ lines }`, not for watchers |
 | `touch` | `{ x, y, by }`: where a tap landed, for the ring |
 | `refused` | `{ what, why }`: the `t` of the message, and `not_open`, `not_driving`, `stopping` or `someone_drives` |
+| `beat` | Nothing. It goes with every ping, which a page cannot see. A page that got nothing at all for 30 seconds takes its connection as lost and connects again |
 
 Text, from the page. Only a person's view may send any; from a watcher's view and from tokens, the CLI's included,
 they are dropped and counted, and 20 in a minute close the connection.
@@ -942,15 +943,20 @@ how many people watch, not who: a link has no name. This section adds what a pic
 *   **State:** one reducer over the messages of the live connection. The picture never passes through React.
 *   **Decoding:** `VideoDecoder` with `optimizeForLatency`, drawn on a canvas as each picture comes. It skips pictures
     only when a newer one that stands alone has already arrived, so it never waits for one that does not come. The
-    codec string comes from the settings.
+    codec string comes from the settings. When the decoder fails, the page connects again, because the gate then sends
+    what a new decoder can start from. A second failure within a minute counts as no decoder.
 *   **No decoder:** the page shows `GET /picture` once a second and says "This browser shows one picture a second".
     Control still works.
 *   **Input:** pointer events with capture, for up to two fingers. The wheel scrolls. While a person drives and the
-    sim has the focus, keys go to it, except Escape, which gives the focus back to the page, and the browser's own
-    shortcuts.
+    sim has the focus, keys go to it, except Escape, which gives the focus back to the page, Shift+Tab, and the
+    browser's own shortcuts. The focus is on a text field that is not seen, so composed text, a paste and a phone's
+    keyboard work too. On a touch screen a **Keyboard** button brings the keyboard up; a tap on the sim does not.
+*   **Stop the sim** waits 5 seconds and shows **Undo** in its place. Leaving the page sends it at once.
+*   **Size:** the sim is always wholly in sight. On a phone held sideways the tape makes room for it.
 *   **Rings:** a tap shows as a ring where it landed, blue for the agent and ink for a person, for 400 ms. With
     reduced motion it appears and disappears without growing.
-*   **Reconnecting:** at once, then after 1, 2, 4 and every 5 seconds. The last picture stays, dimmed, with its age.
+*   **Reconnecting:** at once, then after 1, 2, 4 and every 5 seconds. The last picture stays, dimmed, with its age. A
+    connection also counts as lost when nothing came for 30 seconds, and when the computer slept.
 *   **Titles** say who drives, in the browser's tab too: "You are driving · Tidewater", "The agent is driving",
     "Someone else is driving", "Stopping the agent", and "Nobody is driving", which is how a session opens.
 *   **The health window** is a band on the tape that ends at the mark "healthy" and begins 5 seconds before it.
@@ -966,7 +972,8 @@ As in simulators.md, with these additions:
     SSH host there is no address others can open, so it says that links need `--domain` or `--origin`, and
     `session.watchUrl` is null.
 *   `torq sim open --host` prints and opens its link as soon as the session exists, waits until it is `open`, and
-    returns. If the session ends first, it prints why and exits 1.
+    returns. If the session ends first, it prints why and exits 1. With `--print` it opens no browser, for a link that
+    goes to a phone.
 *   `torq sim stop --force` ends a session while a person drives. It needs a `person` token.
 *   `torq sim-host token <host> --list` lists the tokens' names, kinds and expiry.
 *   Ctrl+C before a session is `open` ends it. After a `--keep` check has its result the command returns, and the
@@ -1130,10 +1137,11 @@ slot answers `stop-agent` with `stopped` at once.
 3.  **`src/sim/host/gate/http.ts`**, **`docker/sim/Dockerfile`**, **`build.ts`** (Modify). The gate serves the page.
 4.  **`src/commands/sim-open.ts`** (Create), **`src/commands/{sim,sim-check}.ts`**, **`src/args.ts`** (Modify).
     `open`, `share`, and the watch link that `check --host` prints.
-5.  **Tests** (Create): `packages/torq-dashboard/e2e/sim.spec.ts`: the nine states from a recorded stream, both
-    themes, phone and desktop, axe on each; taking over by keyboard alone; reduced motion; the session report plays a
-    linked video from its sandbox. In Chromium and WebKit. By hand, before it is merged: Safari on a Mac and Chrome on
-    an Android phone.
+5.  **Tests** (Create): `packages/torq-dashboard/tests/sim.spec.ts`: the nine states from a recorded stream, both
+    themes, phone and desktop, axe on each; taking over by keyboard alone; reduced motion. In Chromium and WebKit.
+    `sim-host-proof.ts` gains L3 (`tests/live-page.ts`): Chrome drives a real sim through the page and types into the
+    app, a second browser watches, and the session's report plays its video from its sandbox. By hand, before it is
+    merged: Safari on a Mac and Chrome on an Android phone.
 6.  Motion and components are the console's. Every press answers at once, sheets close by swipe and Escape, and the
     empty states follow the mock-ups.
 

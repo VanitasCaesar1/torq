@@ -10,7 +10,7 @@ a checkout on the server and tag it with the `TORQ_SIM_VERSION` of `.env`: `bun 
 
 A sim host is a Linux server of yours that runs an Android emulator for you. You run [`torq sim check`](/docs/sims) on your own computer, and the update is tried on the server. It is for you when your computer can't run an emulator, such as a Mac or a small laptop, or when the agent that checks your updates runs on such a machine.
 
-You get the result, the report, the screenshots and a video of the check. You can't watch or drive the sim yet.
+You get the result, the report, the screenshots and a video of the check. You can also [watch the sim live and use it yourself](#watch-and-use-the-sim) in a browser, on a phone too.
 
 The sim build and the update are still made on your computer. So it needs what [`torq sim build`](/docs/sims#the-sim-build) needs, JDK 17 and the Android SDK, unless you pass a sim build with `--build`.
 
@@ -138,10 +138,12 @@ The host gets the sim build (your app, as an APK), the update's JavaScript and a
 
 | Option | What it does with `--host` |
 | --- | --- |
-| `--keep` | Leaves the sim open with the app on it after the result. You can't look at it yet. `torq sim stop vps/<id>` ends it. Over SSH, a small tunnel process stays until then. |
+| `--keep` | Leaves the sim open with the app on it after the result. `torq sim open vps/<id>` [shows it](#watch-and-use-the-sim), and `torq sim stop vps/<id>` ends it. Over SSH, a small tunnel process stays until then. |
 | `--wait <minutes>` | When the sim is taken, asks again every 10 seconds for this long. |
 
 `--serial`, `--then` and `--replace-app` do not work with `--host`, and `--host` does not work in GitHub Actions. There, [run the check on the runner](/docs/sims#an-emulator-of-your-own).
+
+On a host with an address of its own, the command prints a link before the check starts. Whoever has the link can [watch](#let-others-watch). It is also in `result.json`, as `session.watchUrl`.
 
 Ctrl+C before the result ends the check on the host.
 
@@ -150,6 +152,47 @@ Ctrl+C before the result ends the check on the host.
 A host runs one sim. While another check has it, yours stops and says until when at the latest. Pass `--wait` to wait for it.
 
 Your own earlier session does not block you. If you left it open with `--keep`, the next check with the same token ends it and takes the sim. Its evidence stays.
+
+## Watch and use the sim
+
+```sh
+torq sim check --host vps --keep
+torq sim open vps/7f3k
+```
+
+`open` prints a link and opens it in your browser. The page shows the sim's screen as it moves, what happened so far, and the app's log. Press **Take over** to use the sim: click or tap to touch it, scroll with the wheel, and type on your keyboard. **Hand back** ends your turn. So do two minutes without a touch or a key, and closing the page.
+
+During a check the sim is locked, so that nothing changes the result. You can take over once the check has its result.
+
+To try the app without a check, start a session of its own:
+
+```sh
+torq sim open --host vps
+```
+
+It makes or reuses the sim build, or takes the one you pass with `--build <dir>`, and opens the app as it was built, without an update. `--wait <minutes>` waits for a sim that is taken.
+
+| Option | What it does |
+| --- | --- |
+| `--print` | Prints the link and opens no browser, so you can open it on another device, such as your phone. |
+
+The link works once, within 10 minutes. The browser that opened it can come back to the page until the session ends, and can open the report for a day after that. `open` needs a `person` token.
+
+Over SSH the link starts with `http://127.0.0.1` and works on your computer only. A phone needs a host with [an address of its own](#with-a-domain).
+
+One person uses the sim at a time. The page tells everyone else who opens it that someone is driving.
+
+### Let others watch
+
+```sh
+torq sim share vps/7f3k
+torq sim share vps/7f3k --for 2h
+torq sim share vps/7f3k --revoke
+```
+
+`share` prints a link for people who only watch. They see the screen, what happened and the result. They can't touch the sim or read its log. The link works for 10 people at a time, until the session ends or for as long as `--for` says, 24 hours at most. `--revoke` ends every such link of the session and closes the pages opened with it.
+
+Anyone who has the link can watch, so send it only to people who may see the app. It needs a host with an address of its own. An `agent` token can make one too, for its own sessions.
 
 ## Sessions and their files
 
@@ -181,7 +224,7 @@ A new token is printed once. Give it to the other machine as `TORQ_SIM_TOKEN`, o
 | Kind | What it may do |
 | --- | --- |
 | person | Everything, on every session. `torq sim-host add vps user@server` makes one. |
-| agent (`--agent`) | Start checks, and see, download and end its own sessions. It can't delete evidence. |
+| agent (`--agent`) | Start checks, and see, download, share and end its own sessions. It can't delete evidence or open a page that uses the sim. |
 
 Give an agent its own `agent` token. An agent that works in your checkout uses your `person` token.
 
