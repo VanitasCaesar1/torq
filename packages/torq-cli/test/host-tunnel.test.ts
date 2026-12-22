@@ -109,7 +109,12 @@ function world(): World {
           await Bun.sleep(2)
         },
       }
-      made.keepers.push(runKeeper(file, {}, mine).then(() => void made.table.delete(own)))
+      made.keepers.push(
+        runKeeper(file, {}, mine).then(() => {
+          // By now a test may have given the pid to another process.
+          if (made.table.get(own) === `keeper-${own}`) made.table.delete(own)
+        }),
+      )
       return { pid: own, unref: () => {} }
     },
     freePort,

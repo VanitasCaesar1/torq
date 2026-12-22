@@ -5,6 +5,8 @@ description: "Run the Torq server on your own host with Docker Compose, Caddy an
 
 Torq runs on Cloudflare by default. It can also run on any host that has Docker and a domain name. One container holds the whole server, and a second one, Caddy, gives it HTTPS. One deployment still serves your own apps only.
 
+A [sim host](/docs/sim-host), which tries updates on an Android emulator, also uses Docker. It is a separate setup: put it on another machine than this server.
+
 You need:
 
 - a host with Docker and the Compose plugin (`docker compose`), reachable on ports 80 and 443;

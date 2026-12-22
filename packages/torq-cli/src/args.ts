@@ -2,11 +2,7 @@ import { parseArgs } from 'node:util'
 import { WEBHOOK_EVENTS } from 'torq-server/src/notifications/events'
 import { CliError } from './errors'
 
-/**
- * `hidden`: an experimental option. It is left out of help, and without the switch it is unknown. `note` is its help
- * line, printed with the switch only, so a hidden option is in neither `usage` nor `notes`.
- */
-type OptionSpec = { type: 'string' | 'boolean'; multiple?: boolean; short?: string; hidden?: boolean; note?: string }
+type OptionSpec = { type: 'string' | 'boolean'; multiple?: boolean; short?: string }
 
 export interface CommandSpec {
   usage: string
@@ -21,11 +17,6 @@ export interface CommandSpec {
   subcommands?: Record<string, CommandSpec>
   /** The subcommand that runs when none is named (`torq inbox` lists). It also takes the options of its own. */
   defaultSubcommand?: string
-  /**
-   * An experimental command. It is left out of the list in `torq --help`, and without the switch (`parseCommand`'s
-   * `experimental`) it answers exactly as a command that does not exist.
-   */
-  hidden?: boolean
   /**
    * Set on a command that takes a secret on standard input. Any argument but `--help` is refused with this text, which
    * never repeats what was typed: the parser's own message would print a key that was passed by mistake.
@@ -194,7 +185,7 @@ export const COMMANDS = {
   },
   publish: {
     usage:
-      'torq publish [--platform ios|android|all] [--channel <c>] [--rollout <1-100>] [--message <m>] [--critical] [--stopped] [--ramp <p1,p2,…> [--dwell <1h…168h|1d…7d>] [--min-launches <n>] [--replace-ramp]] [--source-map paths|none] [--require-source-map] [--no-assets] [--force] [--dry-run] [--check] [--json]',
+      'torq publish [--platform ios|android|all] [--channel <c>] [--rollout <1-100>] [--message <m>] [--critical] [--stopped] [--ramp <p1,p2,…> [--dwell <1h…168h|1d…7d>] [--min-launches <n>] [--replace-ramp]] [--source-map paths|none] [--require-source-map] [--no-assets] [--force] [--dry-run] [--check] [--json] [--require-check <result.json>]',
     summary: 'Build, sign and upload an update',
     notes: [
       "In a React Native project it bundles with the command the store build runs (`react-native/scripts/bundle.js`, or `expo export:embed` for Expo) and Node 22.11 or later, then compiles with the hermesc of `hermes-compiler`. Run it with the environment of the store build (for EAS, the profile's `env`). `torq.json` `bundle` holds the settings the app changed. It refuses a bundle without `__torqClient`, an engine that differs from the installed react-native-torq, and a registered build on this fingerprint with another Hermes bytecode version. --check stops after the fingerprint and bytecode version, without bundling.",
@@ -209,6 +200,7 @@ export const COMMANDS = {
       '--json               with --check, print one JSON object instead of a line per platform. Each platform has `source` (reported, registered or null), `registeredAt`, `unlaunched` (the registered builds no device has launched), `otherFrameworkIds` (the other framework ids known for the app and platform, newest first, each with `frameworkId`, `source`, `firstSeen`, `registeredAt` and `binaryVersions`) and `experiment`: the running experiment on its framework id ({ name, arms }), or null. A running experiment is not an error: publishing is refused until it ends',
       '--no-assets          NitroUI only: publish without an asset list, so a device reads every font from its store build, as in 0.4. Use it with a server that predates assets. A React Native release always lists its assets, and this flag is refused there',
       '--force              publish even when the framework id is neither reported nor registered (no device gets it), and when the console cannot be read. It skips the ancestry guard',
+      '--require-check <result.json>  publish only when this `torq sim check` result passed and was of exactly the Android update being published: its app id, code, assets and framework id. It is refused before anything is signed or sent, also with --force, and cannot be used with --platform ios, --check or --dry-run. With --platform all, iOS is published unchecked. It guards against mistakes, not against someone who edits the file',
     ],
     options: {
       platform,
@@ -228,11 +220,7 @@ export const COMMANDS = {
       'dry-run': { type: 'boolean' },
       check: { type: 'boolean' },
       json: { type: 'boolean' },
-      'require-check': {
-        type: 'string',
-        hidden: true,
-        note: '--require-check <result.json>  publish only when this `torq sim check` result passed and was of exactly the Android update being published: its app id, code, assets and framework id. It is refused before anything is signed or sent, also with --force, and cannot be used with --platform ios, --check or --dry-run. With --platform all, iOS is published unchecked. It guards against mistakes, not against someone who edits the file (experimental)',
-      },
+      'require-check': { type: 'string' },
     },
     positionals: 0,
   },
@@ -1106,8 +1094,7 @@ export const COMMANDS = {
   },
   sim: {
     usage: 'torq sim <build|check|open|share|setup|doctor|list|stop|files|agent>',
-    summary: 'Check an update on a real Android build (experimental)',
-    hidden: true,
+    summary: 'Check an update on a real Android build',
     options: {},
     positionals: 0,
     subcommands: {
@@ -1116,7 +1103,7 @@ export const COMMANDS = {
         summary: 'Make a sim build, or say that a matching one exists',
         notes: [
           'A sim build is a Release APK that trusts only a key made for it and asks only 127.0.0.1 for updates. It needs a JDK, the Android SDK and Gradle. It changes no tracked file of the project itself; `expo prebuild` and `nitro-ui prepare` may rewrite what they generate.',
-          'It is kept in .torq/sim/builds/<framework id>-<abi>/ (app.apk and sim.json) and reused until the native code changes.',
+          'It is kept in .torq/sim/builds/<first 12 of the framework id>-<abi>/ (app.apk and sim.json) and reused until the native code changes.',
           '--abi <abi>    x86_64 (the default, for an emulator) or arm64-v8a (for a phone)',
           '--out <dir>    also put app.apk and sim.json in <dir>',
           "--key-only     print the build's cache key, <framework id>-<abi>, and build nothing",
@@ -1237,7 +1224,7 @@ export const COMMANDS = {
         summary: "Download a session's evidence from a sim host",
         notes: [
           '<session> is <host>/<id>, or the <id> alone when this checkout knows one host.',
-          '--out <dir>      where the files go (default .torq/sim/runs/<host>-<id>). A file that is there is not replaced',
+          '--out <dir>      where the files go (default .torq/sim/runs/<host>-<id>). With --out, no file is replaced',
         ],
         options: { out: { type: 'string' } },
         positionals: 1,
@@ -1257,8 +1244,7 @@ export const COMMANDS = {
   },
   'sim-host': {
     usage: 'torq sim-host <init|add|remove|list|token>',
-    summary: 'Set up and reach your own sim host (experimental)',
-    hidden: true,
+    summary: 'Set up and reach your own sim host',
     options: {},
     positionals: 0,
     subcommands: {
@@ -1328,7 +1314,6 @@ export function isCommand(name: string): name is CommandName {
 export function topLevelHelp(): string {
   const lines = ['Usage: torq <command> [options]', '', 'Commands:']
   for (const [name, spec] of Object.entries<CommandSpec>(COMMANDS)) {
-    if (spec.hidden) continue
     lines.push(`  ${name.padEnd(10)} ${spec.summary}`)
   }
   lines.push('', "Run `torq <command> --help` for a command's options.")
@@ -1341,17 +1326,10 @@ function specOf(name: CommandName, subcommand: string | null): CommandSpec {
   return subcommand === null ? spec : (spec.subcommands?.[subcommand] ?? spec)
 }
 
-export function commandHelp(
-  name: CommandName,
-  subcommand: string | null = null,
-  { experimental = false }: { experimental?: boolean } = {},
-): string {
+export function commandHelp(name: CommandName, subcommand: string | null = null): string {
   const spec = specOf(name, subcommand)
   const lines = [spec.summary, '', `Usage: ${spec.usage}`]
   if (spec.notes) lines.push('', ...spec.notes)
-  if (experimental) {
-    for (const option of Object.values(spec.options)) if (option.hidden && option.note) lines.push(option.note)
-  }
   if (subcommand === null && spec.subcommands) {
     lines.push('', 'Subcommands:')
     for (const [sub, subSpec] of Object.entries<CommandSpec>(spec.subcommands)) {
@@ -1372,12 +1350,11 @@ export interface ParsedCommand {
   positionals: string[]
 }
 
-function parseWith(spec: CommandSpec, args: string[], experimental: boolean) {
-  const own = Object.entries(spec.options).filter(([, option]) => experimental || option.hidden !== true)
+function parseWith(spec: CommandSpec, args: string[]) {
   try {
     return parseArgs({
       args,
-      options: { ...Object.fromEntries(own), help: { type: 'boolean', short: 'h' } },
+      options: { ...spec.options, help: { type: 'boolean', short: 'h' } },
       allowPositionals: spec.positionals + (spec.optionalPositionals ?? 0) > 0,
       strict: true,
     })
@@ -1390,10 +1367,7 @@ function parseWith(spec: CommandSpec, args: string[], experimental: boolean) {
  * Parses `argv` (without the program name). Throws `CliError` for unknown commands or options.
  * `torq help <command> [subcommand]` is the same as `torq <command> [subcommand] --help`.
  */
-export function parseCommand(
-  argv: string[],
-  { experimental = false }: { experimental?: boolean } = {},
-): ParsedCommand | { help: true; command: null } {
+export function parseCommand(argv: string[]): ParsedCommand | { help: true; command: null } {
   let [name, ...rest] = argv
   if (!name || name === '--help' || name === '-h') return { help: true, command: null }
   const asked = name === 'help'
@@ -1404,7 +1378,6 @@ export function parseCommand(
   const unknown = () => new CliError(`unknown command "${name}". Run \`torq --help\``)
   if (!isCommand(name)) throw unknown()
   const top: CommandSpec = COMMANDS[name]
-  if (top.hidden && !experimental) throw unknown()
 
   let subcommand: string | null = null
   let spec = top
@@ -1437,7 +1410,7 @@ export function parseCommand(
   if (spec.noArguments !== undefined && rest.some((word) => !allowed.includes(word))) {
     throw new CliError(spec.noArguments)
   }
-  const parsed = parseWith(spec, rest, experimental)
+  const parsed = parseWith(spec, rest)
   const { help, ...values } = parsed.values
   const most = spec.positionals + (spec.optionalPositionals ?? 0)
   if (!asked && !help && (parsed.positionals.length < spec.positionals || parsed.positionals.length > most)) {

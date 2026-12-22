@@ -667,6 +667,8 @@ describe('bootAndroid', () => {
     expect(on.calls.slice(0, 2)).toEqual(['go', 'start-server'])
     expect(on.calls[2]).toBe(`-s ${SERIAL} shell getprop sys.boot_completed`)
     expect(on.at()).toBe(9000)
+    // Android's own Bluetooth app may crash here, and its window would stand over the app.
+    expect(on.calls.at(-1)).toBe(`-s ${SERIAL} shell svc bluetooth disable`)
   })
 
   for (const [name, ups] of [

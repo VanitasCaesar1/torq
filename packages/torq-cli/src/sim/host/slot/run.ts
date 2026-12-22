@@ -11,7 +11,7 @@ import { maskAll } from '../../../ship/redact'
 import { Adb, type AdbProgram, type AdbRunner } from '../../adb'
 import { SIM_SERVER } from '../../build'
 import { runCheck, type Clock } from '../../check'
-import { emulatorArgs } from '../../emulator'
+import { emulatorArgs, quietBluetooth } from '../../emulator'
 import { startLocalServer, type LocalServer, type LocalServerFiles } from '../../local-server'
 import { writeAvd } from '../../sdk/avd'
 import { hostPins, installedPackages, HOST_SDK } from '../../sdk/install'
@@ -81,6 +81,7 @@ export async function bootAndroid(deps: {
     (await ask('getprop', 'sys.boot_completed')) === '1' && (await ask('pm', 'path', 'android')).includes('package:')
   ))
     await wait()
+  await quietBluetooth(adb, SERIAL)
 }
 
 /** Resolves when the process that `pidFile` names is gone. `start.sh` writes it: that process becomes the emulator. */

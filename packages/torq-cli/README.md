@@ -12,6 +12,10 @@ bunx torq deploy
 bunx torq publish
 ```
 
+`torq sim check` tries an update on a real Android build, on an emulator or a phone, before any user gets it.
+`torq sim-host` sets up a Linux server of yours to run the emulator, with a live page for you or an AI agent. Android
+only. See [Simulators](https://torq.vestapowered.in/docs/sims).
+
 Needs Bun 1.4 or later and a NitroUI 0.3.x, React Native 0.88 or 0.89, or Expo SDK 58 or 59 app. `torq init` installs
 the Torq packages for the framework it finds: `nitro-ui-torq`, or `react-native-torq` and `react-native-nitro-modules`
 (see [React Native and Expo](https://torq.vestapowered.in/docs/react-native)), and `torq-cli` as a dev dependency. See

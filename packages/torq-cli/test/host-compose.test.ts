@@ -130,7 +130,7 @@ describe('the compose file', () => {
 describe('torq sim-host init', () => {
   async function init(argv: string[], lookup: (name: string) => Promise<string[]> = async () => ['203.0.113.7']) {
     const root = await makeApp()
-    const { ctx, lines } = makeContext(root, { TORQ_EXPERIMENTAL_SIM: '1' })
+    const { ctx, lines } = makeContext(root)
     const errors: string[] = []
     ctx.err = (line) => errors.push(line)
     const code = await runCli(['sim-host', 'init', ...argv], ctx, {
@@ -184,7 +184,7 @@ describe('torq sim-host init', () => {
 
   test('a second run says to fetch the server’s .env before the copy', async () => {
     const first = await init([])
-    const { ctx, lines } = makeContext(first.root, { TORQ_EXPERIMENTAL_SIM: '1' })
+    const { ctx, lines } = makeContext(first.root)
     await runCli(['sim-host', 'init'], ctx, realCliDeps)
     expect(lines.join('\n')).toContain('scp user@server:torq-sim/.env .torq/sim-host/.env && torq sim-host init')
   })

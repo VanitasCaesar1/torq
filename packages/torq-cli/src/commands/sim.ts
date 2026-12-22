@@ -1,4 +1,4 @@
-// `torq sim` (docs/designs/simulators.md, "Commands"), only with TORQ_EXPERIMENTAL_SIM=1.
+// `torq sim` (docs/designs/simulators.md, "Commands").
 import { resolve } from 'node:path'
 import { stringOption, type ParsedCommand } from '../args'
 import type { BuildDeps } from '../bundle/build'

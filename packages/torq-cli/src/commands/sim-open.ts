@@ -129,7 +129,7 @@ export async function simShare(ctx: Context, parsed: ParsedCommand, deps: HostDe
   const { name, host, id } = await findSession(findAppRoot(ctx.cwd), parsed.positionals[0] ?? '')
   if (host.ssh !== undefined && !revoke)
     throw new CliError(
-      `${name} has no address that others can open. Set one with \`torq sim-host init --domain <name>\` or \`--origin <url>\`, then \`torq sim-host add ${name} https://…\``,
+      `${name} has no address that others can open. Set one with \`torq sim-host init --domain <name>\` or \`--origin <url>\`, make a token with \`torq sim-host token ${name}\`, and save the address under another name: \`torq sim-host add web https://…\``,
     )
   const connection = await connect(ctx, host, deps)
   try {

@@ -370,6 +370,14 @@ async function waitForBoot(
   }
 }
 
+/**
+ * Turns off what Torq's emulator has no hardware for. Android's own Bluetooth app may crash over that, and then its
+ * window stands over the app. One that can't be turned off stops no check.
+ */
+export async function quietBluetooth(adb: AdbRunner, serial: string): Promise<void> {
+  await adb(['-s', serial, 'shell', 'svc bluetooth disable'], ADB_TIMEOUT_MS).catch(() => undefined)
+}
+
 /** Refuses a machine that can't start one, or that lacks the packages, before anything slow is done for it. */
 export async function emulatorReady(env: Env, deps: EmulatorDeps = realEmulatorDeps): Promise<void> {
   refuseOtherMachines(deps)
@@ -425,6 +433,7 @@ export async function startEmulator(options: StartOptions, deps: EmulatorDeps = 
       await saveRecord(env, record)
     }
     await waitForBoot(record.serial, child, adb, logFile, deps)
+    await quietBluetooth(adb, record.serial)
     const bootSeconds = Math.round((deps.now() - began) / 1000)
     say(`Android started in ${bootSeconds} s`)
     const running = record

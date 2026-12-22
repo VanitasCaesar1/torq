@@ -16,6 +16,10 @@ jobs:
     # allow. The slot needs 4 CPUs, which this runner of a public repository has.
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        bluetooth: ["off", "on"]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -42,6 +46,13 @@ jobs:
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      # Without the fix, to see whether the crash comes back.
+      - if: matrix.bluetooth == 'on'
+        run: |
+          sed -i 's/^  await quietBluetooth(adb, SERIAL)$/  void quietBluetooth/' packages/torq-cli/src/sim/host/slot/run.ts
+          grep -n quietBluetooth packages/torq-cli/src/sim/host/slot/run.ts
+      # What every case leaves, not only one that failed.
+      - run: sed -i "s/if (!passed \&\& id !== 'H7')/if (id !== 'H7')/" scripts/sim-host-proof.ts && grep -n "id !== 'H7'" scripts/sim-host-proof.ts
       - run: bun install --frozen-lockfile
       - run: bun test test/host-agent-real.test.ts
         working-directory: packages/torq-cli
@@ -52,7 +63,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
-          name: sim-host
+          name: sim-host-${{ matrix.bluetooth }}
           path: |
             ${{ runner.temp }}/sim-host-proof/logs
             ${{ runner.temp }}/sim-host-proof/results
