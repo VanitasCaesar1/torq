@@ -2,8 +2,8 @@ plugins {
   kotlin("jvm") version "2.2.0"
 }
 
-// Compiles the Android-free Kotlin of the module on the JVM: the store and its copies, the launch gate's decisions and
-// the rollback's. The store's shared vectors run in packages/torq-native-core/tests/kotlin. A plain JVM has no
+// Compiles the Android-free Kotlin of the module on the JVM: the store and its copies, the decisions of the
+// launch gate, the rollback and the restart. The store's shared vectors run in packages/torq-native-core/tests/kotlin. A plain JVM has no
 // org.json, so the tests bring it.
 val androidSources = layout.projectDirectory.dir("../../android/src/main/java/com/margelo/nitro/torq/reactnative")
 
@@ -29,6 +29,7 @@ sourceSets {
         "TorqBinary.kt",
         "TorqLaunchGateState.kt",
         "TorqRollback.kt",
+        "TorqRestartSteps.kt",
         "TorqPendingPrompt.kt",
       )
     }

@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.Application
 import android.os.Bundle
 import com.facebook.react.ReactActivity
+import java.lang.ref.WeakReference
 
 /**
  * Sees every activity of the process, so Torq knows whether a `ReactActivity` exists when React Native asks for the
@@ -26,6 +27,12 @@ internal object TorqLaunchGate : Application.ActivityLifecycleCallbacks {
   /** Called when a `ReactActivity` is created in a process whose load began headless. Set by `Torq`. */
   @Volatile var onReactActivityCreated: (() -> Unit)? = null
 
+  @Volatile private var front = WeakReference<Activity>(null)
+
+  /** The activity that was resumed last, while the app is in the foreground. A restart starts from it. */
+  val resumedActivity: Activity?
+    get() = if (hasResumedActivity) front.get() else null
+
   val firstReactActivity: String?
     get() = state.firstReactActivity
 
@@ -47,7 +54,10 @@ internal object TorqLaunchGate : Application.ActivityLifecycleCallbacks {
     if (state.activityCreated(activity.javaClass.name, activity is ReactActivity)) onReactActivityCreated?.invoke()
   }
 
-  override fun onActivityResumed(activity: Activity) = state.activityResumed()
+  override fun onActivityResumed(activity: Activity) {
+    front = WeakReference(activity)
+    state.activityResumed()
+  }
 
   override fun onActivityPaused(activity: Activity) = state.activityPaused()
 

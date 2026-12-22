@@ -23,7 +23,7 @@ export interface ReloadDeps {
  * restarts once the health gate marks that update healthy, so a restart never fails a working update (native
  * `beginLaunch()` marks an unconfirmed `current` that is still running as `not_marked`). It schedules at most one
  * restart per runtime: a second restart in a row would make the next `beginLaunch()` mark the new update failed. A
- * restart that did not start (Android with no activity resumed) is not scheduled, so a later call can try again.
+ * restart that did not start (Android: no activity resumed, or the app is pinned) is not scheduled, so a later call can try again.
  * Returns false only then.
  */
 export function createReload(deps: ReloadDeps): () => boolean {

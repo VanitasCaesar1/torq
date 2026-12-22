@@ -206,7 +206,7 @@ export function createRuntime(deps: RuntimeDeps): TorqRuntime {
           reloading = false
           throw error
         }
-        // Nothing started (Android with no activity resumed), so this runtime goes on: errors reach the handlers again.
+        // Nothing started (Android: no activity resumed, or the app is pinned), so this runtime goes on: errors reach the handlers again.
         reloading = false
         return false
       }

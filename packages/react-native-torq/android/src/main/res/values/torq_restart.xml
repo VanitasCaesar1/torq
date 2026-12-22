@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <!-- TorqRestartActivity takes the app's own theme as it opens. This one only says that Android shows no splash screen
+       for it: the app shows its own right after. -->
+  <style name="TorqRestart" parent="@android:style/Theme.DeviceDefault.NoActionBar">
+    <item name="android:windowDisablePreview">true</item>
+  </style>
+</resources>
