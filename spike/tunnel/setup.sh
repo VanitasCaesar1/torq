@@ -3,7 +3,7 @@
 # developer's machine). Four sshd on 127.0.0.1 only. All keys are made here and end with the runner.
 set -xeuo pipefail
 cd "$(dirname "$0")/../.."
-OPT=/opt/spike
+OPT=/srv/spike
 command -v /usr/sbin/sshd > /dev/null || { sudo apt-get update -q; sudo apt-get install -qy openssh-server; }
 sudo systemctl disable --now ssh.socket ssh.service 2> /dev/null || true
 sudo mkdir -p $OPT /run/sshd /srv/app /srv/sim
@@ -20,7 +20,7 @@ printf '#!/bin/sh\nexec /usr/local/bin/bun %s/bin.js "$@"\n' $OPT | sudo tee /us
 sudo tee /usr/local/bin/docker > /dev/null <<'D'
 #!/bin/sh
 case "$*" in
-  'compose exec -T gate torq-sim token '*) shift 5; shift; exec /usr/local/bin/bun /opt/spike/gate.js token "$@" ;;
+  'compose exec -T gate torq-sim token '*) shift 5; shift; exec /usr/local/bin/bun /srv/spike/gate.js token "$@" ;;
   'compose up -d') exit 0 ;;
 esac
 echo "stand-in docker: $*" >&2; exit 1

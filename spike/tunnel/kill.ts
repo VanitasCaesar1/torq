@@ -15,7 +15,7 @@ const recovers = async (what: string) => {
 
 // The command, with ssh signed in and the gate away.
 await T.gateDown()
-const waiting = T.start(['bun', '/opt/spike/bin.js', 'sim', 'list'])
+const waiting = T.start(['bun', '/srv/spike/bin.js', 'sim', 'list'])
 await T.until('its ssh', async () => (await T.left()).ssh.length === 1)
 await Bun.sleep(700)
 waiting.child.kill(9)
@@ -60,7 +60,7 @@ const ROUNDS = 40
 for (let round = 0; round < ROUNDS; round++) {
   // A new tunnel each second time, an old one the others.
   if (round % 2 === 0) await T.run(['pkill', '-9', '-f', 'bin.js sim-tunnel'])
-  const cut = T.start(['bun', '/opt/spike/bin.js', 'sim', 'open', `vps/${session}`, '--print'])
+  const cut = T.start(['bun', '/srv/spike/bin.js', 'sim', 'open', `vps/${session}`, '--print'])
   const after = 100 + Math.random() * 1400
   await Bun.sleep(after)
   cut.child.kill(9)

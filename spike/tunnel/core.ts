@@ -56,7 +56,7 @@ T.note(`sessions after the gate started again: ${after.out}`)
 
 // A terminal that is closed.
 const two = await T.session()
-const terminal = await T.run(['python3', '/opt/spike/terminal.py', 'torq', 'sim', 'open', `vps/${two}`, '--print'])
+const terminal = await T.run(['python3', '/srv/spike/terminal.py', 'torq', 'sim', 'open', `vps/${two}`, '--print'])
 await Bun.sleep(1500)
 T.result('2', T.linkOf(terminal)?.origin === origin && (await T.up(origin)), 'opened on a terminal that then closed: the tunnel stays', terminal.out)
 T.result('2', T.record()?.sessions.join() === `${one},${two}`, 'both sessions share it', T.record()?.sessions)
@@ -66,7 +66,7 @@ T.result('2', T.clean(await T.left()), 'sim stop of the last session ends it, no
 
 // One that ends by itself, and a terminal that closes while the tunnel is its only child.
 const three = await T.session()
-await T.run(['python3', '/opt/spike/terminal.py', 'torq', 'sim', 'open', `vps/${three}`, '--print'])
+await T.run(['python3', '/srv/spike/terminal.py', 'torq', 'sim', 'open', `vps/${three}`, '--print'])
 await Bun.sleep(1500)
 T.result('2', (await T.left()).keepers.length === 1, 'a keeper started on a terminal outlives it')
 await fetch(`http://127.0.0.1:7788/v1/sessions/${three}`, { method: 'DELETE', headers: { authorization: `Bearer ${T.token()}` } })

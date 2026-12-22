@@ -1,14 +1,14 @@
 // Point 3: another account on the developer's machine.
 import * as T from './lib'
 
-const eve = async (...args: string[]) => JSON.parse((await T.as('eve', 'python3', '/opt/spike/eve.py', ...args)).out)
+const eve = async (...args: string[]) => JSON.parse((await T.as('eve', 'python3', '/srv/spike/eve.py', ...args)).out)
 const STOP = '/tmp/spike-stop'
 type Said = Record<string, Record<string, string>>
 
 T.sshConfig(T.PLAIN)
 T.note(`umask here: ${(await T.run(['sh', '-c', 'umask'])).out}; hidepid: ${(await T.run(['sh', '-c', 'grep " /proc " /proc/mounts'])).out}`)
 await T.server()
-const watch = T.start(['sudo', '-u', 'eve', 'python3', '/opt/spike/eve.py', 'watch', '/home/eve/seen', STOP], { cwd: '/' })
+const watch = T.start(['sudo', '-u', 'eve', 'python3', '/srv/spike/eve.py', 'watch', '/home/eve/seen', STOP], { cwd: '/' })
 await Bun.sleep(500)
 // Controls: the watcher sees arguments, also of a process that lives 50 ms.
 await T.run(['sleep', '0.05317'])
@@ -74,7 +74,7 @@ T.result('3', [4401, 0].includes(socket![0]) && !/^[1-9]/.test(socket![1]), 'and
 
 // The port, while the processes behind it end.
 const take = async (seconds: number, hold = 0, at = port) => {
-  const { child, done } = T.start(['sudo', '-u', 'eve', 'python3', '-u', '/opt/spike/eve.py', 'take', String(at), String(seconds), String(hold)], { cwd: '/' })
+  const { child, done } = T.start(['sudo', '-u', 'eve', 'python3', '-u', '/srv/spike/eve.py', 'take', String(at), String(seconds), String(hold)], { cwd: '/' })
   await Bun.sleep(700)
   return { child, done: done.then((ran) => JSON.parse(ran.out.split('\n').at(-1)!) as { tries: number; got: unknown; heard: string[] }) }
 }

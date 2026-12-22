@@ -78,7 +78,7 @@ export async function until(what: string, done: () => boolean | Promise<boolean>
 // ---- The server ------------------------------------------------------------------------------------------------------
 
 export async function gateUp(): Promise<void> {
-  const child = Bun.spawn(['sudo', '-u', 'srv', '/usr/local/bin/bun', '/opt/spike/gate.js', 'gate'], {
+  const child = Bun.spawn(['sudo', '-u', 'srv', '/usr/local/bin/bun', '/srv/spike/gate.js', 'gate'], {
     ...{ cwd: '/', env: ENV, stdin: 'ignore', stdout: 'inherit', stderr: 'inherit' },
   })
   children.push(child)
@@ -90,7 +90,7 @@ export async function gateDown(signal = 'TERM'): Promise<void> {
 }
 export async function server(): Promise<void> {
   children.push(
-    Bun.spawn(['sudo', '-u', 'srv', '/usr/local/bin/bun', '/opt/spike/gate.js', 'slots'], {
+    Bun.spawn(['sudo', '-u', 'srv', '/usr/local/bin/bun', '/srv/spike/gate.js', 'slots'], {
       ...{ cwd: '/', env: ENV, stdin: 'ignore', stdout: 'inherit', stderr: 'inherit' },
     }),
   )
@@ -98,7 +98,7 @@ export async function server(): Promise<void> {
 }
 /** Ends an sshd with the connections it has, as a server that starts again does. */
 export async function sshdDown(name = 'main'): Promise<void> {
-  const pid = (await root('cat', `/opt/spike/sshd-${name}.pid`)).out
+  const pid = (await root('cat', `/srv/spike/sshd-${name}.pid`)).out
   const all = (await run(['ps', '-eo', 'pid=,ppid='])).out.split('\n').map((line) => line.trim().split(/\s+/))
   const mine = [pid]
   for (let before = 0; before !== mine.length; ) {
@@ -108,7 +108,7 @@ export async function sshdDown(name = 'main'): Promise<void> {
   await root('kill', '-9', ...mine)
 }
 export const sshdUp = (name = 'main') =>
-  root('/usr/sbin/sshd', '-f', `/opt/spike/sshd-${name}.conf`, '-E', `/opt/spike/sshd-${name}.log`)
+  root('/usr/sbin/sshd', '-f', `/srv/spike/sshd-${name}.conf`, '-E', `/srv/spike/sshd-${name}.log`)
 
 // ---- The developer ---------------------------------------------------------------------------------------------------
 
@@ -126,7 +126,7 @@ export const token = (): string =>
   (JSON.parse(readFileSync(`${SIM}/hosts.json`, 'utf8')) as { hosts: Record<string, { token: string }> }).hosts.vps!.token
 /** A session that is open, started past the tunnel. */
 export async function session(): Promise<string> {
-  const ran = await run(['bun', '/opt/spike/gate.js', 'claim'], { stdin: token() })
+  const ran = await run(['bun', '/srv/spike/gate.js', 'claim'], { stdin: token() })
   if (ran.code !== 0) throw new Error(`no session: ${hide(ran.err)}`)
   return ran.out
 }

@@ -73,12 +73,12 @@ await works('RemoteCommand and RequestTTY force', with_('RemoteCommand tmux', 'R
 await works('its own IgnoreUnknown', with_('IgnoreUnknown UseKeychain,NotAWord', 'UseKeychain yes', 'NotAWord yes'))
 await works('StreamLocalBindMask 0000 and a taken RemoteForward', with_('StreamLocalBindMask 0000', 'StreamLocalBindUnlink yes', 'RemoteForward 2201 localhost:1'), async () => {
   const { folder } = T.keptSsh()!
-  const said = JSON.parse((await T.as('eve', 'python3', '/opt/spike/eve.py', 'paths', `${folder}/s`)).out) as Record<string, Record<string, string>>
+  const said = JSON.parse((await T.as('eve', 'python3', '/srv/spike/eve.py', 'paths', `${folder}/s`)).out) as Record<string, Record<string, string>>
   return [said[`${folder}/s`]!.connect !== 'ok', `another account can not connect to the socket (mode ${(T.statSync(`${folder}/s`).mode & 0o777).toString(8)})`]
 })
 const jump = T.PLAIN + `  ProxyJump jump\nHost jump\n  HostName 127.0.0.1\n  Port 2204\n  User srv\n  IdentityFile ~/.ssh/id_spike\n  IdentitiesOnly yes\n`
 await works('ProxyJump through a second sshd', jump, async () => {
-  const log = (await T.root('cat', '/opt/spike/sshd-jump.log')).out
+  const log = (await T.root('cat', '/srv/spike/sshd-jump.log')).out
   return [/Accepted publickey/.test(log) || log !== '', `the second sshd saw it (${log.split('\n').length} lines of its log)`]
 })
 await works('AllowStreamLocalForwarding no on the server', T.PLAIN.replace('2201', '2203'))
@@ -101,7 +101,7 @@ T.sshConfig(pass)
 const blind = await T.torq(['sim', 'open', `vps/${id}`, '--print'], { limit: 60_000 })
 T.result('4', blind.code !== 0 && T.linkOf(blind) === null, `a passphrase, no agent, no terminal (${blind.ms} ms)`, blind.err)
 const pty = (env: Record<string, string>, ...args: string[]) =>
-  T.run(['python3', '/opt/spike/terminal.py', 'torq', ...args], { env: { ...T.ENV, ...env }, limit: 100_000 })
+  T.run(['python3', '/srv/spike/terminal.py', 'torq', ...args], { env: { ...T.ENV, ...env }, limit: 100_000 })
 const listed = await pty({ TYPE: 'spike-words' }, 'sim', 'list')
 T.result('4', listed.out.includes(`vps/${id}  open`), 'a passphrase typed on a terminal: sim list', listed.out)
 const typed = await pty({ TYPE: 'spike-words' }, 'sim', 'open', `vps/${id}`, '--print')
@@ -110,7 +110,7 @@ await Bun.sleep(1500)
 T.result('4', T.clean(await T.left()), 'a passphrase: nothing is left', await T.left())
 const agent = await T.run(['ssh-agent', '-s'])
 const agentEnv = { SSH_AUTH_SOCK: /SSH_AUTH_SOCK=([^;]+)/.exec(agent.out)![1]! }
-await T.run(['python3', '/opt/spike/terminal.py', 'ssh-add', `${T.HOME}/.ssh/id_pass`], { env: { ...T.ENV, ...agentEnv, TYPE: 'spike-words' } })
+await T.run(['python3', '/srv/spike/terminal.py', 'ssh-add', `${T.HOME}/.ssh/id_pass`], { env: { ...T.ENV, ...agentEnv, TYPE: 'spike-words' } })
 const signed = await T.torq(['sim', 'open', `vps/${id}`, '--print'], { env: { ...T.ENV, ...agentEnv } })
 T.result('4', signed.code === 0 && (await T.up(T.linkOf(signed)?.origin ?? '')), 'the same key in ssh-agent: sim open', signed.out + signed.err)
 await T.reset()

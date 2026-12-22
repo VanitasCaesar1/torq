@@ -37,7 +37,7 @@ T.result('5', read('mode').startsWith('600 '), 'the file has mode 0600', read('m
 T.result('5', read('page').includes(link?.href ?? 'none'), 'the page leads to the link')
 T.result('5', T.existsSync(file), 'the file is there after the command ended')
 const began = Date.now()
-const eve = JSON.parse((await T.as('eve', 'python3', '/opt/spike/eve.py', 'paths', file)).out) as Record<string, Record<string, string>>
+const eve = JSON.parse((await T.as('eve', 'python3', '/srv/spike/eve.py', 'paths', file)).out) as Record<string, Record<string, string>>
 T.result('5', Object.values(eve[file]!).every((said) => said !== 'ok'), 'another account can not read it', eve[file])
 
 T.result('6', (await T.torq(['sim', 'list'], { env })).out.includes('Tunnel to vps'), 'sim list with a proxy set')
