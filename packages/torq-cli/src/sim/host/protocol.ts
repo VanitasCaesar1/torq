@@ -323,6 +323,8 @@ export type LiveMessage =
   /** Where a tap landed, for the ring. */
   | { t: 'touch'; x: number; y: number; by: 'agent' | 'person' }
   | { t: 'refused'; what: PageMessage['t']; why: RefusedInput }
+  /** Goes with every ping, which a page cannot see: a page that hears nothing knows that its connection broke. */
+  | { t: 'beat' }
 
 /** Why the gate closes a page's connection. The page does not try again after any of them. */
 export const CLOSE = { viewEnded: 4401, noSession: 4404, tooMany: 4408, oldPage: 4409 } as const
