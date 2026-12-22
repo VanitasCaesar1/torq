@@ -6,7 +6,7 @@ import { SlotInput, type Target } from '../src/sim/host/slot/input'
 import { LIVE_ENCODER, Screen } from '../src/sim/host/slot/screen'
 import { settingsQueue } from '../src/sim/host/slot/settings'
 import { ENCODER } from '../src/sim/record'
-import { askClipboardMessage, clipboardMessage, textMessage } from '../src/sim/scrcpy/control'
+import { clipboardMessage, textMessage } from '../src/sim/scrcpy/control'
 import { config, FakeStreams, picture, session } from './host-video-fake'
 
 // ---- Input --------------------------------------------------------------------------------------------------------
@@ -104,11 +104,7 @@ describe('input', () => {
     const made = sim()
     const texts = ['hello', 'नमस्ते', 'ok 👍', 'two\nlines']
     for (const text of texts) made.input.apply({ t: 'text', text } satisfies Input)
-    expect(made.written).toEqual([
-      textMessage('hello'),
-      clipboardMessage({ sequence: 1n, paste: true, text: 'नमस्ते' }),
-      askClipboardMessage(),
-    ])
+    expect(made.written).toEqual([textMessage('hello'), clipboardMessage({ sequence: 1n, paste: false, text: 'नमस्ते' })])
     // The other two wait for the app to read that one.
     made.input.close()
   })
