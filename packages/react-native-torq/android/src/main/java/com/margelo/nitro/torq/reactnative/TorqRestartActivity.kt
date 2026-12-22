@@ -13,7 +13,23 @@ import android.os.Process
  *
  * The pattern is hot-updater's `HotUpdaterRestartActivity` (MIT) and Jake Wharton's ProcessPhoenix (Apache-2.0).
  */
-class TorqRestartActivity : Activity() {
+/** The spike: the same activity in a task of its own (the manifest). */
+class TorqRestartAlone : TorqRestartActivity()
+
+open class TorqRestartActivity : Activity() {
+  private var stay = false
+
+  /** The app covers this one now. */
+  override fun onStop() {
+    super.onStop()
+    if (stay) finish()
+  }
+
+  override fun onDestroy() {
+    super.onDestroy()
+    if (stay) android.os.Handler(mainLooper).post { Runtime.getRuntime().exit(0) }
+  }
+
   @Suppress("DEPRECATION")
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
@@ -26,7 +42,7 @@ class TorqRestartActivity : Activity() {
     // Never kill this process's own pid, or a pid that was not passed.
     if (pid > 0 && pid != Process.myPid()) Process.killProcess(pid)
     val mode = intent?.getIntExtra("mode", 0) ?: 0
-    if (mode >= 3) {
+    if (mode == 4 || mode == 6) {
       val manager = getSystemService(ACTIVITY_SERVICE) as android.app.ActivityManager
       val until = android.os.SystemClock.uptimeMillis() + 2000
       while (manager.runningAppProcesses.orEmpty().any { it.pid == pid } && android.os.SystemClock.uptimeMillis() < until)
@@ -34,13 +50,15 @@ class TorqRestartActivity : Activity() {
     }
     if (mode == 4) launch?.addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION)
     if (launch != null) startActivity(launch)
-    finish()
-    // This process has nothing left to do.
-    when (intent?.getIntExtra("mode", 0)) {
-      1 -> return
-      2, 3, 4 -> android.os.Handler(mainLooper).postDelayed({ Runtime.getRuntime().exit(0) }, 3000)
-      else -> Runtime.getRuntime().exit(0)
+    if (mode == 6) {
+      // It stays until the app covers it, so the screen is never without an activity.
+      stay = true
+      android.os.Handler(mainLooper).postDelayed({ Runtime.getRuntime().exit(0) }, 8000)
+      return
     }
+    finish()
+    if (mode == 4) android.os.Handler(mainLooper).postDelayed({ Runtime.getRuntime().exit(0) }, 3000)
+    else Runtime.getRuntime().exit(0)
   }
 
   companion object {
@@ -55,7 +73,7 @@ class TorqRestartActivity : Activity() {
           ?: throw IllegalStateException("the app has no launch intent")
       launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
       val restart =
-        Intent(context, TorqRestartActivity::class.java)
+        Intent(context, if (mode >= 5) TorqRestartAlone::class.java else TorqRestartActivity::class.java)
           .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
           .putExtra(EXTRA_LAUNCH, launch)
           .putExtra(EXTRA_PID, Process.myPid())

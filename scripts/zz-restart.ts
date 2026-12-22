@@ -267,6 +267,24 @@ await Bun.sleep(8000)
 const good = (await picture()).length
 await writeFile(join(RESULTS, 'good.png'), await picture())
 console.log('a drawn screen has', good, 'bytes;', activity)
+const GAP = process.env.GAP ?? '30'
+const sdk = process.env.ANDROID_HOME!
+const newest = async (what: string) => (await readdir(join(sdk, what))).sort((a, b) => a.localeCompare(b, 'en', { numeric: true })).at(-1)!
+const jar = join(sdk, 'platforms', await newest('platforms'), 'android.jar')
+const dex = join(WORK, 'noise')
+await mkdir(dex, { recursive: true })
+await sh('compile the noise', ['javac', '-source', '8', '-target', '8', '-cp', jar, '-d', dex, join(REPO, 'scripts/noise/Noise.java')])
+await sh('dex the noise', [join(sdk, 'build-tools', await newest('build-tools'), 'd8'), '--output', join(dex, 'noise.jar'), '--lib', jar, join(dex, 'Noise.class')])
+await raw(['push', join(dex, 'noise.jar'), '/data/local/tmp/noise.jar'])
+const noise = (ms: number) => raw(['shell', `su 2000 sh -c "CLASSPATH=/data/local/tmp/noise.jar app_process / Noise ${GAP} ${ms}" 2>&1`], 60_000)
+{
+  await dev('logcat -c')
+  const said = await noise(2000)
+  console.log('the noise says:', new TextDecoder().decode(said.stdout).trim().slice(0, 1500))
+  const log = await dev('logcat -d')
+  console.log('transitions asked for:', log.split('\n').filter((line) => /type = CLOSE|type=CLOSE|Queueing/.test(line)).length)
+  console.log(log.split('\n').filter((line) => /Queueing|onTransitionReady|FATAL/.test(line)).slice(0, 6).join('\n'))
+}
 const count = new Map<string, { all: number; black: number }>()
 const until = Date.now() + MINUTES * 60_000
 let round = 0
@@ -282,11 +300,13 @@ while (Date.now() < until) {
   await dev('logcat -c')
   // From the middle of the launch's animation to a screen that stands still.
   const delay = 100 + ((round * 137) % 2000)
+  const loud = noise(delay + 3500)
   const recording = raw(['shell', 'screenrecord --time-limit 12 --size 606x1280 /sdcard/spike.mp4'], 60_000)
   await dev(`am start -n ${activity} --ei spikeDelay ${delay} --ei spikeMode ${mode}`)
   await Bun.sleep(delay + (busy ? 6500 : 4500))
   for (const one of load) one.kill()
   load = []
+  await loud
   const restarted = (await dev('logcat -d')).includes('torq_restart')
   let png = await picture()
   // A slow start is not a black window.

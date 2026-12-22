@@ -7,6 +7,13 @@
       android:exported="false"
       android:excludeFromRecents="true"
       android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+    <activity
+      android:name=".TorqRestartAlone"
+      android:taskAffinity=""
+      android:process=":torq_restart"
+      android:exported="false"
+      android:excludeFromRecents="true"
+      android:theme="@android:style/Theme.Translucent.NoTitleBar" />
     <!-- Registers the launch gate before Application.onCreate (R9). Do not remove it. -->
     <provider
       android:name=".TorqInitProvider"
