@@ -352,16 +352,22 @@ for (const [variant, trick, mode, times] of PLAN) {
       const at = lines.slice(from).findIndex((line) => pattern.test(line))
       return at < 0 ? -1 : at + from
     }
-    const count = (pattern: RegExp) => lines.filter((line) => pattern.test(line)).length
     const asked = find(/TorqSpike: restart asked/)
     if (asked < 0) missed.push('no restart was asked')
     const oldPid = /pid=(\d+)/.exec(lines[asked] ?? '')?.[1] ?? '0'
+    // From the restart on: Android starts a device owner's process again by itself after the kill between two rounds.
+    const count = (pattern: RegExp) => lines.slice(Math.max(0, asked)).filter((line) => pattern.test(line)).length
     const starts = count(new RegExp(`ActivityManager: Start proc \\d+:${APP}/`))
     const pages = count(new RegExp(`ActivityManager: Start proc \\d+:${APP}:torq_restart/`))
     notes.push(`page processes started: ${pages}`)
-    if (starts !== restarts + 1) problems.push(`${starts} starts of the app, not ${restarts + 1}`)
-    const fatal = lines.filter((line) => /FATAL EXCEPTION|AndroidRuntime: (java|android)|restart refused/.test(line))
-    if (fatal.length > 0) problems.push(fatal.slice(0, 2).join(' / '))
+    if (starts !== restarts) problems.push(`${starts} starts of the app after ${restarts} restarts`)
+    if (/TorqSpike: restart refused/.test(log)) problems.push('the restart was refused')
+    for (const [at, line] of lines.entries()) {
+      if (!line.includes('FATAL EXCEPTION')) continue
+      const what = lines.slice(at + 1, at + 4).map((one) => one.replace(/^.*AndroidRuntime: /, ''))
+      const ours = what.some((one) => one.includes(`Process: ${APP}`))
+      ;(ours ? problems : notes).push(`crash: ${what.join(' / ').slice(0, 300)}`)
+    }
     const left = (await dev('dumpsys activity activities'))
       .split('\n')
       .filter((line) => /Hist .*TorqRestart/.test(line))
