@@ -8,7 +8,11 @@ import type { startVideo, Video } from '../../scrcpy/server'
 import { encodePicture, encodeSettings, LIMITS } from '../protocol'
 import type { Target } from './input'
 
-export const LIVE_ENCODER = { maxFps: 30, maxSize: 1280, bitRate: 4_000_000 }
+/**
+ * The size of the check's: Android's own encoder shares the sim's two CPUs with the app, and 1280 is half as much again
+ * to encode. A screenshot is always the whole screen.
+ */
+export const LIVE_ENCODER = { maxFps: 30, maxSize: 1024, bitRate: 4_000_000 }
 
 /** A live stream that ends is started again, this many times in a row without a picture in between. */
 const RESTARTS = 3

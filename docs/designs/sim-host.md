@@ -71,7 +71,7 @@ These make simulators.md's goals 8, 9 and 10 testable. Its goal 12 is met by the
 port on `127.0.0.1` only.
 
 1.  **The person's tap shows quickly.** On a connection with 50 ms of delay, 9 of 10 taps show their effect in the
-    browser within 300 ms.
+    browser within 300 ms, also while something on the screen moves ("Drawing").
 2.  **A new viewer sees a picture within 1 second** of opening the page, whether or not the sim's screen is moving.
 3.  **Take-over is real.** After the page says "You are driving", nothing the agent started still touches the sim, and
     nothing an agent with an `agent` token can do ends the person's turn.
@@ -159,7 +159,7 @@ Found while writing this and in spike B. Version r5 of simulators.md has these e
 | H2 | One WebSocket per slot carries everything that flows: video, input, steps, log | One thing to watch: if it closes, a session that has begun on it is over. HTTP is used for files, the start order, single screenshots and agent-device |
 | H3 | A slot runs one session and then exits; Docker starts it again | The simplest clean slate: no process of the last session is left. Spike S7 tried the restart |
 | H4 | The gate records and writes the report, not the slot | The video is on the gate's disk as it arrives, so it survives a slot that dies |
-| H5 | One scrcpy stream at a time. It runs at the check's settings during a check, and is started again at the live settings when the session opens | The check keeps the encoder spike A tested; people get a sharper picture. The change costs about a second with no new picture |
+| H5 | One scrcpy stream at a time. It runs at the check's settings during a check, and is started again at the live settings when the session opens | The check keeps the encoder spike A tested; people get twice the pictures a second. The change costs about a second with no new picture |
 | H6 | An agent's command passes only when it is on the gate's list, which says whether it reads or changes | A new or overlooked command of agent-device is refused until somebody has looked at it |
 | H7 | Uploads are stored by their SHA-256 and kept for a day | An agent that checks ten changes sends the 60 MB APK once |
 | H8 | The tape is a list of marks and holds no pictures. The page makes the small pictures itself, from what it already shows | The gate decodes no video, so it needs no codec and little CPU |
@@ -608,11 +608,16 @@ scrcpy's server 5.1 is started through `sim/scrcpy/server.ts`, which gains `cont
 
 | | During a check | Open |
 |---|---|---|
-| Longest side | 1024 | 1280 |
+| Longest side | 1024 | 1024 |
 | Pictures a second, at most | 15 | 30 |
 | Bits a second | 2 million | 4 million |
 | Control socket | no | yes |
 | A picture that stands alone | every 2 seconds | every 2 seconds |
+
+The live pictures are smaller than the sim's screen (720x1520), because Android's encoder is a program on the sim's own
+two CPUs. When it can't keep up, it lets pictures wait instead of leaving them out, some 15 of them, and every tap then
+shows a second late. 1280 is half as much again to encode as 1024. The screenshots of a check and of a session are
+whole.
 
 Android sends a picture only when the screen changes, so when the screen stops moving, no new one may come for a long
 time. A viewer who missed the last one would see an old screen until then. The gate keeps the stream's settings and
@@ -909,8 +914,8 @@ is missing; the docs name the minimum.
 1.  As each of the two users, make that user's files on `/data` writable and delete them. If anything is left, exit.
 2.  Load the firewall and check that its rules are there. If not, exit.
 3.  As `box`: make a new `adb` key. Copy its public half to where `emu` can read it.
-4.  As `emu`: `torq-sim avd`. Then, in the background, a shell that waits for the file `/data/share/go`, which only
-    `box` can write, and then becomes the emulator.
+4.  As `emu`: `torq-sim avd`, which writes the device and the emulator's command ("Drawing"). Then, in the background,
+    a shell that waits for the file `/data/share/go`, which only `box` can write, and then becomes the emulator.
 5.  Become `box` and run `torq-sim slot`. No process of root is left.
 
 `torq-sim slot` is the container's first process, so the container ends when it does. It waits for the gate, writes
@@ -927,6 +932,35 @@ without a `platform-tools` folder and then looks elsewhere for one, so `emu` get
 the two parts and an empty `platform-tools`.
 
 While `/sdk` is empty the slot reports `no_sdk`, and `torq sim doctor --host` prints the command that fills it.
+
+### Drawing
+
+A server has no GPU, so the emulator draws on the CPUs that the app, Android and the video need too. With the flags of
+`torq sim check` a moving screen took all four CPUs of a slot, and taps showed late or very late. A slot differs in
+three settings:
+
+*   **Mesa's llvmpipe instead of SwiftShader**, with `-gpu lavapipe` and
+    `ANDROID_EMU_LAVAPIPE_GL_MODE_LLVMPIPE=1`. The app sees the same OpenGL ES 3.1. Google does not document the
+    variable. An emulator that no longer knows it draws with SwiftShader again, only slower, so
+    `scripts/sim-host-proof.ts` looks which one draws. Look again when the emulator's version changes.
+*   **A screen that is drawn 30 times a second**, not 60 (`hw.lcd.vsync`). The live video has no more, and a check's
+    has 15. An app that counts its own frames counts 30.
+*   **Live pictures of 1024 pixels** ("Video").
+
+Measured on 2026-12-22 on a Ryzen 5 5600H with 4 of its 12 threads (two cores) for the slot, an animation on the
+screen and 40 taps each, from a page's connection on the server itself to the picture that shows the tap:
+
+| | Before: middle, 9 of 10 | After | CPU, of 400% |
+|---|---|---|---|
+| Right after a check, while Android is still busy | 1215, 1764 ms | 153, 220 ms | 367%, then 263% |
+| Some minutes later | 277, 446 ms | 120, 155 ms | 358%, then 188% |
+| A list that scrolls by itself | 186, 301 ms | 113, 140 ms | 319%, then 139% |
+
+Alone, each setting is not enough: right after a boot, 9 of 10 taps took 1950 ms at 30 a second, 1256 ms with llvmpipe,
+and 1297 ms with 30 a second and 1024 pixels together. More CPUs for Android (`-cores`) made it slower, because they are
+taken from the drawing. The connection's own delay comes on top.
+
+`torq sim check` on a developer's machine keeps SwiftShader and 60 a second, with which spike A was measured.
 
 ### The firewall
 
