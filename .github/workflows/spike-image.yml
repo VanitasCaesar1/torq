@@ -1,0 +1,84 @@
+# The sim image's job of image.yml, without a push. Not merged.
+name: spike-image
+on:
+  push:
+    branches: [spike/image]
+permissions:
+  contents: read
+jobs:
+  sim:
+    # The image of a sim host (docs/designs/sim-host.md, "The image"). `sim-host-proof.ts` in CI runs checks on it; here it
+    # only has to start.
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    env:
+      REPOSITORY: ghcr.io/vanitascaesar1/torq-sim
+      IMAGE: ghcr.io/vanitascaesar1/torq-sim:0.6.2
+      VERSION: 0.6.2
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: The version matches torq-cli's
+        run: |
+          set -eu
+          cli=$(jq -r .version packages/torq-cli/package.json)
+          if [ "$VERSION" != "$cli" ]; then
+            echo "::error::version $VERSION is not torq-cli's version at this ref ($cli)"
+            exit 1
+          fi
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: "1.4.5"
+      - run: bun install --frozen-lockfile
+      - name: Build the CLI, which holds the host's program and its page
+        run: bun run --cwd packages/torq-server build && bun run --cwd packages/torq-cli build
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - name: Build it
+        id: build
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: packages/torq-cli
+          file: packages/torq-cli/docker/sim/Dockerfile
+          platforms: linux/amd64
+          push: false
+          load: true
+          tags: torq-sim:candidate
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+      # Google's terms do not let anyone else hand out the emulator, adb or Android. The host downloads them itself.
+      - name: No Google file is in it
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          set -eu
+          found=$(docker run --rm --network none --entrypoint find torq-sim:candidate / -xdev \
+            '(' -name 'emulator*' -o -name 'qemu-system-*' -o -name adb -o -name fastboot -o -name '*.img' ')' \
+            -not -path '/proc/*' -not -path '/sys/*')
+          if [ -n "$found" ]; then
+            echo "::error::the image holds files of Google's: $found"
+            exit 1
+          fi
+      - name: The gate starts, reports the version and serves the page
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          set -eu
+          docker run --detach --name torq-check --user 2000 --read-only --tmpfs /tmp --cap-drop ALL \
+            --publish 127.0.0.1:7788:7788 --env SIM_NAME=check --env SIM_SLOTS=sim-1 \
+            --env SIM_SECRET_1=a-secret-for-this-check-only --volume torq-check:/gate torq-sim:candidate gate
+          body=''
+          for _ in $(seq 30); do
+            if body=$(curl --silent --fail http://127.0.0.1:7788/v1/health); then break; fi
+            sleep 1
+          done
+          page=$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:7788/s/aaaa || true)
+          docker logs torq-check
+          docker rm --force --volumes torq-check
+          docker volume rm torq-check
+          echo "$body, the page: $page"
+          if [ "$(echo "$body" | jq -r .version)" != "$VERSION" ] || [ "$page" != 200 ]; then
+            echo "::error::the gate does not report $VERSION, or has no page"
+            exit 1
+          fi
