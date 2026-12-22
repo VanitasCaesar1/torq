@@ -1,7 +1,7 @@
 # Sims: check an update on a real Android build, and watch it live
 
 *   **Author:** Chakravarthi Chintapatla
-*   **Status:** Approved by the owner on 2026-12-22 (A1 to A4). Spikes A and B are done; their results are in
+*   **Status:** Implemented, not yet released. Approved by the owner on 2026-12-22 (A1 to A4). Spikes A and B are done; their results are in
     "Spikes".
 *   **Version:** r5
 *   **Revision log:**
@@ -293,7 +293,7 @@ it one launch later. The loop below handles both.
 | SD9 | The host gives access by tokens it makes itself, over SSH. It does not use the Torq server's accounts. | It works for Cloudflare and Docker users and with no Torq server. The host then holds no Torq credential. |
 | SD10 | The live page's video, the recording and the check share one encoder. | A second encoder on a machine with no GPU slows the app, and a slow app can fail a good update. |
 | SD11 | The code goes into `packages/torq-cli/src/sim/`, not a new package. The host's image is a second entry built from the same folder. | It needs `childEnv`, the secret masker, session records and the builders, which live in the CLI. A package beside it would need the CLI and be needed by it. |
-| SD12 | Everything stays behind `TORQ_EXPERIMENTAL_SIM=1` until the last pull request. | Both parts are released together. |
+| SD12 | Everything stayed behind `TORQ_EXPERIMENTAL_SIM=1` until the last pull request. Done: that pull request removed the switch. | Both parts are released together. |
 
 ### Results
 
@@ -1062,7 +1062,7 @@ nothing was served outside the machine that ran it):
 *   **Size.** `torq-cli` grows by at most 2.5 MB unpacked. The live page's first load is at most 250 KB of compressed
     JavaScript, the console's own limit.
 *   **Security.** "Keeping a hostile app in" and "Access". The three host pull requests get a security review.
-*   **Rollout.** Hidden behind `TORQ_EXPERIMENTAL_SIM=1` until the last pull request (SD12).
+*   **Rollout.** Hidden behind `TORQ_EXPERIMENTAL_SIM=1` until the last pull request (SD12). Done.
 *   **Costs.** No change to Cloudflare use: the real server is never called. A check in CI uses the runner's minutes:
     about one Android build per native change, then S4's time per pull request. A host costs a server with KVM (Q2).
 *   **Compatibility.** NitroUI 0.3, React Native 0.88 and 0.89, Expo 58 and 59. The live page needs H.264 in
