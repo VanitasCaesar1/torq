@@ -38,7 +38,8 @@ host=$(cut -d' ' -f1,2 $OPT/host_key.pub)
 write() { # name port extra
   printf 'Port %s\nListenAddress 127.0.0.1\nHostKey %s/host_key\nPidFile %s/sshd-%s.pid\nUsePAM yes\nPasswordAuthentication no\nKbdInteractiveAuthentication no\nAllowUsers srv\n%b' "$2" $OPT $OPT "$1" "$3" | sudo tee $OPT/sshd-$1.conf > /dev/null
   echo "[127.0.0.1]:$2 $host" >> ~/.ssh/known_hosts
-  sudo /usr/sbin/sshd -f $OPT/sshd-$1.conf -E $OPT/sshd-$1.log
+  sudo mkdir -p -m 755 /run/sshd
+  sudo /usr/sbin/sshd -f $OPT/sshd-$1.conf -E $OPT/sshd-$1.log || { ls -ld /run/sshd $OPT; sudo cat $OPT/sshd-$1.log; exit 1; }
 }
 write main 2201 ''
 write notcp 2202 'AllowTcpForwarding no\n'
