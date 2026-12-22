@@ -1052,7 +1052,10 @@ and takes only the first `IgnoreUnknown` it reads, so Torq's names every word: w
 beside it. When `ssh` says that it can not make Torq's socket, Torq ends it and says so.
 `ssh` writes a note about `TCP_NODELAY` for each connection to a socket, which Torq leaves out of what it passes on.
 Torq waits up to 2 minutes for the socket to accept, and then 15 seconds for `/v1/health` through it. SIGINT, SIGTERM
-and SIGHUP end `ssh` with the command, except a Ctrl+C that the command uses to end its session first.
+and SIGHUP end `ssh` with the command, except a Ctrl+C that the command uses to end its session first. A command that
+gets SIGKILL can not, and its `ssh` would go on for good. So the folder of each socket holds a file `owner`, which names
+the process that started `ssh` and the `ssh`, both by pid and start time. Every command first looks at the folders of
+its own account in the temporary folder, ends an `ssh` whose owner is gone, and removes its folder.
 
 The commands Torq runs on the server (`torq-sim token`, `SIM_BLOCK`) go through `ssh -T -o IgnoreUnknown=*
 -o ForkAfterAuthentication=no -o RemoteCommand=none -o ClearAllForwardings=yes <target> <command>`: with a
