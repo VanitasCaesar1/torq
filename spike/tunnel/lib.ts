@@ -1,10 +1,12 @@
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 export const APP = '/srv/app'
 export const SIM = `${APP}/.torq/sim`
-export const TUNNELS = `${SIM}/tunnels`
+/** The CLI's folder for the pids it can see: one of its own in the container of the job `old`. */
+const PIDS = /\d+/.exec(readlinkSync('/proc/self/ns/pid'))![0]
+export const TUNNELS = `${SIM}/tunnels${PIDS === '4026531836' ? '' : `/pid-${PIDS}`}`
 export const HOME = homedir()
 /** What a developer's shell has. Nothing of the runner's own. */
 export const ENV: Record<string, string> = {
