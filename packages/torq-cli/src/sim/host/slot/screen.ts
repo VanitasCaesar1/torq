@@ -26,6 +26,8 @@ export interface ScreenOptions {
   onOpened: () => void
   /** A live stream has its size: the first one, or one that started again. */
   onStarted: () => void
+  /** The live stream says that a clipboard is set. */
+  onAck: (sequence: bigint) => void
   /** The live stream could not be kept up. */
   onFailed: (message: string) => void
   firstPictureMs?: number
@@ -110,6 +112,9 @@ export class Screen {
           ...{ serial, adb, jar, control: live },
           ...(live ? LIVE_ENCODER : ENCODER),
           onItem: (item) => this.item(stream, item),
+          onAck: (sequence) => {
+            if (this.stream === stream) this.options.onAck(sequence)
+          },
           onEnd: (error) => this.ended(stream, 'The video stopped', error?.message ?? 'the sim closed it'),
         })
         // It was stopped or replaced while it started: the work that did that stops it.

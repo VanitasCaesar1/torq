@@ -530,6 +530,30 @@ describe('a check on a slot', () => {
     expect(again.written.map((bytes) => bytes[1])).toEqual([1])
   })
 
+  test('pastes one text at a time, and drops what waits when the driver hands back', async () => {
+    const made = await slot()
+    made.streams.first = () => []
+    const gate = await connect(made)
+    await ready(gate)
+    await send(made, await orderFor({ update: null }))
+    while (made.streams.made.length === 0) await Bun.sleep(2)
+    const live = made.streams.made[0]!
+    live.send(session(576, 1280), config, picture())
+    await gate.next('opened')
+    const type = (text: string) => gate.socket.send(JSON.stringify({ t: 'input', input: { t: 'text', text } }))
+    type('é')
+    type('ü')
+    while (live.written.length === 0) await Bun.sleep(2)
+    // The server's answer lets the next one follow.
+    live.options.onAck?.(1n)
+    while (live.written.length < 2) await Bun.sleep(5)
+    type('ö')
+    gate.socket.send('{"t":"free-agent"}')
+    live.options.onAck?.(2n)
+    await Bun.sleep(900)
+    expect(live.written.map((bytes) => new TextDecoder().decode(bytes.subarray(14)))).toEqual(['é', 'ü'])
+  })
+
   test('starts agent-device for the gate only once the session is open', async () => {
     let started = 0
     const startDaemon = () => {
