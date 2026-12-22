@@ -1,10 +1,10 @@
 # How often the app's window stays black after Torq restarts it. This branch is not merged.
-name: spike-restart
+name: spike-restart-levels
 on:
   push:
-    branches: [spike/restart]
+    branches: [spike/restart-levels]
 concurrency:
-  group: spike-restart-${{ github.sha }}
+  group: spike-restart-levels-${{ github.sha }}
   cancel-in-progress: true
 permissions:
   contents: read
@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        gap: ["10", "30", "80"]
+        api: ["24", "29", "31", "34", "36"]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -41,15 +41,21 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - run: bun install --frozen-lockfile
+      - run: |
+          T=default; [ "${{ matrix.api }}" = 36 ] && T=google_apis
+          I="system-images;android-${{ matrix.api }};$T;x86_64"
+          S=$(ls -d $ANDROID_HOME/cmdline-tools/*/bin | tail -1)
+          yes | $S/sdkmanager --licenses > /dev/null || true
+          $S/sdkmanager emulator platform-tools "$I" > /dev/null
+          echo no | $S/avdmanager create avd -n spike -k "$I" -d pixel_5
       - run: bun scripts/zz-restart.ts --framework react-native --image google_apis --work "$RUNNER_TEMP/restart"
         env:
-          MODES: "0,7,6"
-          GAP: ${{ matrix.gap }}
-          MINUTES: "28"
+          API: ${{ matrix.api }}
+          MINUTES: "16"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
-          name: restart-${{ strategy.job-index }}
+          name: levels-${{ matrix.api }}
           path: |
             ${{ runner.temp }}/restart/logs
             ${{ runner.temp }}/restart/results

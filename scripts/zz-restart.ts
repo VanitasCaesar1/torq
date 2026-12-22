@@ -1,5 +1,4 @@
 import { spawnAdb } from '../packages/torq-cli/src/sim/adb'
-import { startEmulator } from '../packages/torq-cli/src/sim/emulator'
 /**
  * Proves `torq sim check` on a real emulator (docs/designs/simulators.md, "Verification Plan"): makes an app, packs and
  * installs the CLI as a user would, and checks that each update gets the result it should.
@@ -243,147 +242,132 @@ async function simBuild(code: ProofCode): Promise<void> {
   built = JSON.stringify(code)
 }
 
-
 await simBuild({ behavior: 'embedded' })
 const MODES = (process.env.MODES ?? '0').split(',').map(Number)
 const MINUTES = Number(process.env.MINUTES ?? '15')
 const APP = 'com.helloworld'
 const apk = (await Array.fromAsync(new Bun.Glob('**/*.apk').scan({ cwd: buildDir, absolute: true })))[0]!
-const emulator = await startEmulator({ env: process.env, image: 'google_apis', log: console.log })
-const adb = spawnAdb(emulator.adb, emulator.env)
+const API = process.env.API!
+const HOME = process.env.ANDROID_HOME!
+const ADB_AT = join(HOME, 'platform-tools/adb')
+const child = Bun.spawn(
+  [
+    join(HOME, 'emulator/emulator'),
+    '-avd',
+    'spike',
+    '-no-window',
+    '-no-audio',
+    '-no-boot-anim',
+    '-no-snapshot',
+    '-gpu',
+    'swiftshader_indirect',
+    '-accel',
+    'on',
+    '-port',
+    '5554',
+  ],
+  {
+    stdout: Bun.file(join(LOGS, 'emulator.log')),
+    stderr: Bun.file(join(LOGS, 'emulator-err.log')),
+    env: { ...process.env, ANDROID_SDK_ROOT: HOME },
+  },
+)
+const adb = spawnAdb(ADB_AT, process.env)
+const emulator = { serial: 'emulator-5554', stop: async () => child.kill() }
 const raw = (args: string[], ms = 60_000) => adb(['-s', emulator.serial, ...args], ms)
 const dev = async (command: string): Promise<string> => {
   const { code, stdout, stderr } = await raw(['shell', command])
   return `${new TextDecoder().decode(stdout)}${code === 0 ? '' : ` [${code}] ${stderr}`}`.trim()
 }
 const picture = async (): Promise<Uint8Array> => (await raw(['exec-out', 'screencap', '-p'])).stdout
+await raw(['wait-for-device'], 300_000)
+for (let look = 0; look < 150 && (await dev('getprop sys.boot_completed')) !== '1'; look++) await Bun.sleep(2000)
+await Bun.sleep(8000)
+console.log('Android', await dev('getprop ro.build.version.release'), 'API', await dev('getprop ro.build.version.sdk'))
 console.log(new TextDecoder().decode((await raw(['install', '-r', apk], 180_000)).stdout))
 await raw(['root'])
 await Bun.sleep(4000)
 await raw(['wait-for-device'])
-const activity = (await dev(`cmd package resolve-activity --brief -c android.intent.category.LAUNCHER ${APP}`)).split('\n').at(-1)!
+const activity = `${APP}/.MainActivity`
 await dev(`am start -n ${activity}`)
 await Bun.sleep(8000)
 const good = (await picture()).length
 await writeFile(join(RESULTS, 'good.png'), await picture())
 console.log('a drawn screen has', good, 'bytes;', activity)
-const GAP = process.env.GAP ?? '30'
-const sdk = process.env.ANDROID_HOME!
-const newest = async (what: string) => (await readdir(join(sdk, what))).sort((a, b) => a.localeCompare(b, 'en', { numeric: true })).at(-1)!
-const jar = join(sdk, 'platforms', await newest('platforms'), 'android.jar')
-const dex = join(WORK, 'noise')
-await mkdir(dex, { recursive: true })
-await sh('compile the noise', ['javac', '-source', '8', '-target', '8', '-cp', jar, '-d', dex, join(REPO, 'scripts/noise/Noise.java')])
-await sh('dex the noise', [join(sdk, 'build-tools', await newest('build-tools'), 'd8'), '--output', join(dex, 'noise.jar'), '--lib', jar, join(dex, 'Noise.class')])
-await raw(['push', join(dex, 'noise.jar'), '/data/local/tmp/noise.jar'])
-const noise = (ms: number) => raw(['shell', `su 2000 sh -c "CLASSPATH=/data/local/tmp/noise.jar app_process / Noise ${GAP} ${ms}" 2>&1`], 60_000)
-{
-  await dev('logcat -c')
-  const said = await noise(2000)
-  console.log('the noise says:', new TextDecoder().decode(said.stdout).trim().slice(0, 1500))
-  const log = await dev('logcat -d')
-  console.log('transitions asked for:', log.split('\n').filter((line) => /type = CLOSE|type=CLOSE|Queueing/.test(line)).length)
-  console.log(log.split('\n').filter((line) => /Queueing|onTransitionReady|FATAL/.test(line)).slice(0, 6).join('\n'))
-}
-const count = new Map<string, { all: number; black: number; area: number; starts: number; left: number }>()
-const kept = new Set<number>()
+const TRICKS = ['plain', 'twice', 'webview', 'turn', 'home', 'plain-old'] as const
+const rows = new Map<string, { all: number; bad: number }>()
 const until = Date.now() + MINUTES * 60_000
-let round = 0
-let load: ReturnType<typeof Bun.spawn>[] = []
-while (Date.now() < until) {
-  const mode = MODES[round % MODES.length]!
-  // Every other pass over the modes has the machine busy, as a host that records and streams is.
-  const busy = Math.floor(round / MODES.length) % 2 === 1
-  round++
-  if (busy) load = [1, 2, 3].map(() => Bun.spawn(['sh', '-c', 'while :; do :; done']))
-  await dev(`am force-stop ${APP}`)
-  await Bun.sleep(700)
-  await dev('logcat -c')
-  // From the middle of the launch's animation to a screen that stands still.
-  const delay = 100 + ((round * 137) % 2000)
-  const loud = noise(delay + 3500)
-  const recording = raw(['shell', 'screenrecord --time-limit 12 --size 606x1280 /sdcard/spike.mp4'], 60_000)
-  await dev(`am start -n ${activity} --ei spikeDelay ${delay} --ei spikeMode ${mode}`)
-  await Bun.sleep(delay + (busy ? 6500 : 4500))
-  for (const one of load) one.kill()
-  load = []
-  await loud
-  const log = await dev('logcat -d')
-  const restarted = log.includes('torq_restart')
-  let png = await picture()
-  // A slow start is not a black window.
-  for (let look = 0; look < 4 && png.length < good * 0.7; look++) {
-    await Bun.sleep(2000)
-    png = await picture()
+const drawn = async (): Promise<boolean> => {
+  for (let look = 0; look < 6; look++) {
+    if ((await picture()).length >= good * 0.7) return true
+    await Bun.sleep(1500)
   }
-  const key = `mode ${mode}${busy ? ', busy' : ''}`
-  const row = count.get(key) ?? { all: 0, black: 0, area: 0, starts: 0, left: 0 }
-  count.set(key, row)
-  if (!restarted) {
-    console.log(`round ${round}: no restart, after ${delay} ms`)
-    continue
-  }
-  row.all++
-  // What went before the black window: Android sent the whole area of the apps to the back.
-  if (/DefaultTaskDisplayArea[^{}]*\}\} m=TO_BACK/.test(log)) row.area++
-  // One start by this script and one by the restart.
-  const starts = log.split('\n').filter((line) => new RegExp(`Start proc \\d+:${APP}/`).test(line)).length
-  if (starts !== 2) {
-    row.starts++
-    console.log(`round ${round}, ${key}: ${starts} starts of the app`)
-  }
-  const left = (await dev('dumpsys activity activities')).split('\n').filter((line) => /\* Hist .*TorqRestart/.test(line))
-  if (left.length > 0) {
-    row.left++
-    console.log(`round ${round}, ${key}: left behind: ${left[0]!.trim()}`)
-  }
-  if (png.length >= good * 0.7) {
-    await dev('pkill -INT screenrecord')
-    await recording
-    // One film of each way, to look at.
-    if (!busy && delay > 1200 && !kept.has(mode)) {
-      kept.add(mode)
-      await raw(['pull', '/sdcard/spike.mp4', join(RESULTS, `good-mode${mode}.mp4`)])
-    }
-    continue
-  }
-  row.black++
-  console.log(`round ${round}, ${key}: BLACK, ${png.length} bytes, restarted after ${delay} ms`)
-  const name = `${round}-mode${mode}${busy ? '-busy' : ''}`
-  await writeFile(join(RESULTS, `${name}.png`), png)
-  for (const [what, command] of [
-    ['log', 'logcat -d -v threadtime'],
-    ['window', 'dumpsys window windows; dumpsys window transitions; dumpsys input | head -150'],
-    ['activity', 'dumpsys activity activities'],
-    ['sf', 'dumpsys SurfaceFlinger'],
-    ['shell', 'dumpsys activity service SystemUIService WMShell'],
-  ] as const) await writeFile(join(RESULTS, `${name}.${what}.txt`), await dev(command))
-  await recording
-  await raw(['pull', '/sdcard/spike.mp4', join(RESULTS, `${name}.mp4`)])
-  await Bun.sleep(8000)
-  console.log('  after 20 s more:', (await picture()).length >= good * 0.7 ? 'drawn' : 'still black')
-  // What brings it back.
-  await dev(`am start -n ${activity}`)
-  await Bun.sleep(2500)
-  let back = (await picture()).length >= good * 0.7
-  console.log('  opened again while in front:', back ? 'drawn' : 'still black')
-  if (!back) {
-    await dev('input keyevent HOME')
-    await Bun.sleep(2500)
-    await dev(`am start -n ${activity}`)
-    await Bun.sleep(3000)
-    back = (await picture()).length >= good * 0.7
-    console.log('  home, then opened:', back ? 'drawn' : 'still black')
-  }
-  if (!back) {
-    await dev(`am force-stop ${APP}; am start -n ${activity}`)
-    await Bun.sleep(5000)
-    console.log('  closed, then opened:', (await picture()).length >= good * 0.7 ? 'drawn' : 'still black')
-  }
+  return false
 }
-for (const [key, row] of count) 
-  console.log(
-    `RESULT ${key}: ${row.black} black of ${row.all}; sent to the back ${row.area}, wrong starts ${row.starts}, left behind ${row.left}`,
+await dev('settings put system accelerometer_rotation 0')
+for (let round = 0; Date.now() < until; round++) {
+  const trick = TRICKS[round % TRICKS.length]!
+  await dev(`am force-stop ${APP}`)
+  await dev('input keyevent HOME')
+  await Bun.sleep(700)
+  const files = `/data/data/${APP}/files`
+  await dev(
+    trick === 'webview'
+      ? `touch ${files}/spike-webview; chmod 666 ${files}/spike-webview`
+      : `rm -f ${files}/spike-webview`,
   )
+  await dev('logcat -c')
+  const delay = 300 + ((round * 337) % 2500)
+  const film = raw(['shell', 'screenrecord --time-limit 15 --size 606x1280 /sdcard/spike.mp4'], 60_000)
+  await dev(
+    `am start -n ${activity} --ei spikeDelay ${delay} --ei spikeMode ${trick === 'plain-old' ? 0 : 7} --ei spikeTwice ${trick === 'twice' ? 1 : 0}`,
+  )
+  if (trick === 'turn') {
+    await Bun.sleep(delay + 150)
+    await dev('settings put system user_rotation 1')
+    await Bun.sleep(3000)
+    await dev('settings put system user_rotation 0')
+  }
+  if (trick === 'home') {
+    await Bun.sleep(delay + 50)
+    await dev('input keyevent HOME')
+    await Bun.sleep(5000)
+    await dev(`am start -n ${activity}`)
+  }
+  await Bun.sleep(trick === 'twice' ? delay + 7000 : 5000)
+  const seen = await drawn()
+  await Bun.sleep(1500)
+  const log = await dev('logcat -d -v threadtime')
+  const starts = log.split('\n').filter((line) => new RegExp(`Start proc \\d+:${APP}/`).test(line)).length
+  const fatal = log
+    .split('\n')
+    .filter((line) => /FATAL EXCEPTION|AndroidRuntime: java|Using WebView from more/.test(line))
+  const left = (await dev('dumpsys activity activities'))
+    .split('\n')
+    .filter((line) => /\* ?Hist .*TorqRestart/.test(line))
+  const problems = []
+  if (!seen) problems.push('not drawn')
+  if (trick === 'home' ? starts < 2 || starts > 3 : starts !== (trick === 'twice' ? 3 : 2))
+    problems.push(`${starts} starts`)
+  if (fatal.length > 0) problems.push(fatal[0]!)
+  if (left.length > 0) problems.push(`left behind ${left[0]!.trim()}`)
+  const row = rows.get(trick) ?? { all: 0, bad: 0 }
+  rows.set(trick, row)
+  row.all++
+  await dev('pkill -INT screenrecord')
+  await film
+  if (row.all === 1 || problems.length > 0)
+    await raw(['pull', '/sdcard/spike.mp4', join(RESULTS, `${trick}-${round}.mp4`)])
+  if (problems.length === 0) continue
+  row.bad++
+  console.log(`round ${round}, ${trick}, after ${delay} ms: ${problems.join('; ')}`)
+  await writeFile(join(RESULTS, `${trick}-${round}.png`), await picture())
+  await writeFile(join(RESULTS, `${trick}-${round}.log.txt`), log)
+  await writeFile(
+    join(RESULTS, `${trick}-${round}.windows.txt`),
+    await dev('dumpsys activity activities; dumpsys window windows'),
+  )
+}
+for (const [key, row] of rows) console.log(`RESULT API ${API} ${key}: ${row.bad} bad of ${row.all}`)
 await emulator.stop()
 process.exit(0)

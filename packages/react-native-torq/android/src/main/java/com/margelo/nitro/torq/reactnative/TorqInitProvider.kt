@@ -15,12 +15,20 @@ class TorqInitProvider : ContentProvider() {
   override fun onCreate(): Boolean {
     (context?.applicationContext as? Application)?.let {
       TorqLaunchGate.register(it)
+      if (java.io.File(it.filesDir, "spike-webview").exists()) android.webkit.WebView(it).loadData("a", "text/plain", null)
       // The spike: a launch that asks for it restarts itself after a while, as a rollback does.
       it.registerActivityLifecycleCallbacks(
         object : Application.ActivityLifecycleCallbacks {
           override fun onActivityCreated(activity: android.app.Activity, state: android.os.Bundle?) {
             val delay = activity.intent?.getIntExtra("spikeDelay", -1) ?: -1
             val mode = activity.intent?.getIntExtra("spikeMode", 0) ?: 0
+            val twice = java.io.File(activity.filesDir, "spike-twice")
+            if (delay < 0 && twice.delete()) Thread {
+                Thread.sleep(1500)
+                TorqRestartNew.start(it, TorqLaunchGate.resumedActivity)
+              }
+              .start()
+            if (activity.intent?.getIntExtra("spikeTwice", 0) == 1) twice.writeText("1")
             if (delay >= 0) Thread {
                 Thread.sleep(delay.toLong())
                 if (mode == 7) TorqRestartNew.start(it, TorqLaunchGate.resumedActivity) else TorqRestartActivity.start(it, mode)
