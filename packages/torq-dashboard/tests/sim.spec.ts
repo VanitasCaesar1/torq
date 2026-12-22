@@ -29,9 +29,10 @@ function watched(page: Page): string[] {
   page.on('pageerror', (error) => problems.push(error.message))
   page.on('console', (message) => {
     // A refused upgrade and a used link are what some tests are about.
+    // `interactive-widget` is for Chrome and Firefox. WebKit on Linux says that it does not know it, and goes on.
     if (
       message.type() === 'error' &&
-      !/WebSocket|status of (401|409|502|503)|Load failed|network connection|server unexpectedly|Blocked by Web Inspector/.test(
+      !/WebSocket|status of (401|409|502|503)|Load failed|network connection|server unexpectedly|Blocked by Web Inspector|"interactive-widget" not recognized/.test(
         message.text(),
       )
     )

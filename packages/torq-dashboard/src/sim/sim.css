@@ -762,6 +762,8 @@
     flex-direction: column;
     gap: 20px;
     padding: 4px 20px calc(24px + env(safe-area-inset-bottom));
+    /* A line that is scrolled to stays clear of the edge and of the phone's home bar. */
+    scroll-padding-bottom: calc(24px + env(safe-area-inset-bottom));
   }
   .sim-sheet .sim-keys {
     border: 0;
