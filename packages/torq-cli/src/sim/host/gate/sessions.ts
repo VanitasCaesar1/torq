@@ -804,6 +804,12 @@ export function openSessions(options: SessionsOptions): Sessions {
     else if (message.t === 'touch') {
       if (active.control.holder().by === 'agent')
         options.live().publish(active.session.id, { t: 'touch', x: message.x, y: message.y, by: 'agent' })
+    } else if (message.t === 'dropped') {
+      const holder = active.control.holder()
+      options.live().tell(active.session.id, (caller) => {
+        const drives = holder.by === 'person' && caller.kind === 'view' && caller.view.id === holder.view
+        return drives ? { t: 'refused', what: 'text', why: message.why } : null
+      })
     } else void end(active, 'failed', mask(message.message))
   }
 

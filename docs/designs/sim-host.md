@@ -551,6 +551,7 @@ Text messages on the socket are JSON with a `t`. From the slot:
 | `opened` | The app is open, the first picture of the live stream is sent, and input works. A stream that sends no picture within 30 seconds counts as one that stopped, and is started again |
 | `touch` | `{ x, y }`, when agent-device said where it tapped |
 | `stopped` | `{ turn, daemonEnded }`: "Take over, step by step". `daemonEnded` says that step 4 was needed |
+| `dropped` | `{ why }`: text of the person who drives will not reach the sim. `too_much`: more than may wait. `lost`: the video started again under it |
 | `failed` | `{ message }`: the session can't go on |
 
 From the gate:
@@ -656,7 +657,7 @@ Text, to the page:
 | `mark` | One mark of the tape |
 | `log` | `{ lines }`, not for watchers |
 | `touch` | `{ x, y, by }`: where a tap landed, for the ring |
-| `refused` | `{ what, why }`: the `t` of the message, and `not_open`, `not_driving`, `stopping` or `someone_drives` |
+| `refused` | `{ what, why }`: the `t` of the message, and `not_open`, `not_driving`, `stopping` or `someone_drives`. Also `too_much` and `lost` for text the slot dropped, only to the person who drives |
 | `beat` | Nothing. It goes with every ping, which a page cannot see. A page that got nothing at all for 35 seconds, or for 12 while its person drives, takes its connection as lost and connects again |
 
 Text, from the page. Only a person's view may send any; from a watcher's view and from tokens, the CLI's included,
@@ -690,10 +691,11 @@ The sim's clipboard is one value, and the app reads it when it gets to the paste
 time. It asks the server to answer (a sequence other than 0), which the server does once the clipboard is set and the
 paste key is queued, and then gives the app 600 ms to read it, after the keys that were still being typed. A server that
 does not answer holds the next paste up for 2 seconds. Meanwhile texts, keys, scrolls and new touches wait in one
-queue, in order, and texts next to each other become one paste. A finger that is down already is not held back. The
-queue holds 200 entries and 20,000 characters; past that nothing more is taken until it is empty, so that no Enter
-follows half a text. What waits is dropped, never sent later, when control changes hands, when the video is started
-again and when the session ends. The slot's log says that something was dropped, and never what.
+queue, in order. Texts next to each other become one paste, and scrolls next to each other one scroll. A finger that is
+down already is not held back. The queue holds 200 entries and 20,000 characters; past that nothing more is taken until
+it is empty, so that no Enter follows half a text. What waits is dropped, never sent later, when control changes hands,
+when the video is started again and when the session ends. The slot's log says that something was dropped, and never
+what. A person who still drives is told on the page.
 
 The server does not send the sim's clipboard back (`clipboard_autosync=false`), the slot never asks for it, and of the
 server's messages it reads only those answers. An agent's `clipboard` command is refused. What was pasted does stay in

@@ -58,8 +58,8 @@ export interface Live {
   handlers: WebSocketHandler<LiveData>
   /** Sends a message to everyone who may have it: watchers get no log. */
   publish: (session: string, message: LiveMessage) => void
-  /** Sends each viewer its own message. */
-  tell: (session: string, message: (caller: Caller) => LiveMessage) => void
+  /** Sends each viewer its own message, or none. */
+  tell: (session: string, message: (caller: Caller) => LiveMessage | null) => void
   settings: (session: string, settings: StreamSettings) => void
   picture: (session: string, picture: Picture) => void
   /** Sends the last message of a session to everyone, and closes. */
@@ -285,8 +285,10 @@ export function openLive(options: {
         if (message.t !== 'log' || !isWatcher(socket.data)) send(socket, message)
     },
     tell(session, message) {
-      for (const socket of rooms.get(session) ?? [])
-        if (socket.data.caller !== null) send(socket, message(socket.data.caller))
+      for (const socket of rooms.get(session) ?? []) {
+        const own = socket.data.caller === null ? null : message(socket.data.caller)
+        if (own !== null) send(socket, own)
+      }
     },
     settings(session, settings) {
       const message = encodeSettings(settings)
