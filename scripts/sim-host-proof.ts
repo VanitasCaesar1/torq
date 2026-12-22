@@ -953,6 +953,70 @@ try {
     if (served.length > 0) problems.push(`the gate still serves ${served.map((file) => file.name).join(', ')}`)
     return { got: 'the evidence is gone', problems }
   })
+  if (process.env.MORE === '1') {
+    /** Kills something while a check runs, and looks at what the command says and whether the next check works. */
+    const killed = async (id: string, kill: () => Promise<unknown>): Promise<Outcome> => {
+      const known = new Set((await client.sessions()).map((one) => one.id))
+      const running = check(id, { behavior: 'ok' }, 'inconclusive/sim_died', 3)
+      void running.catch(() => undefined)
+      let mine: string | undefined
+      await until('the check being under way', 6, async () => {
+        const session = (await client.sessions()).find((one) => !known.has(one.id))
+        mine = session?.id
+        console.log(id, session?.state)
+        return session?.state === 'checking'
+      })
+      await Bun.sleep(4000)
+      const at = Date.now()
+      await kill()
+      const one = await running
+      const said = Math.round((Date.now() - at) / 1000)
+      const session = await client.session(mine as string)
+      console.log(id, one.got, session.state, session.endedBy, one.err.slice(-600))
+      const after = await check(`${id}-after`, { behavior: 'ok' }, 'healthy', 0)
+      return {
+        got: `${one.got} ${said} s after the kill, ended by ${session.endedBy}; the next check: ${after.got}`,
+        problems: [...one.problems, ...after.problems],
+      }
+    }
+    await proves('K1', 'the whole slot is killed during a check', async () => {
+      const slot = await containerOf('sim-1')
+      const pid = (await sh('the pid of the slot', ['docker', 'inspect', '-f', '{{.State.Pid}}', slot])).trim()
+      return killed('K1', () => sh('kill the slot', ['sudo', 'kill', '-9', pid]))
+    })
+    await proves('K2', 'the emulator is killed during a check', async () =>
+      killed('K2', () => sh('kill the emulator', ['sudo', 'pkill', '-9', '-f', 'qemu-system'])),
+    )
+    await proves('R10', 'ten sessions in a row', async () => {
+      const slot = await containerOf('sim-1')
+      const got: string[] = []
+      const problems: string[] = []
+      for (let round = 1; round <= 10; round++) {
+        const at = Date.now()
+        const one = await check(`R${round}`, { behavior: 'ok' }, 'healthy', 0)
+        got.push(`${one.got} ${Math.round((Date.now() - at) / 1000)} s`)
+        problems.push(...one.problems)
+        const use = await sh('memory and disk', [
+          'docker',
+          'stats',
+          '--no-stream',
+          '--format',
+          '{{.Name}} {{.MemUsage}} {{.PIDs}}',
+        ])
+        const disk = await sh('disk of the slot', [
+          'docker',
+          'ps',
+          '-s',
+          '--filter',
+          `id=${slot}`,
+          '--format',
+          '{{.Size}}',
+        ])
+        console.log(round, one.got, use.trim().replaceAll('\n', ' | '), disk.trim())
+      }
+      return { got: got.join(', '), problems }
+    })
+  }
 } catch (error) {
   failure = error
 } finally {
