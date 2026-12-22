@@ -4,13 +4,14 @@ import { statfsSync } from 'node:fs'
 import { parseArgs } from 'node:util'
 import { EMULATOR_VERSION } from '../../sdk/pins'
 import { GATE_PORT, LIMITS, SLOT_PORT } from '../protocol'
-import { createToken, listTokens, revokeToken, type Token } from './auth'
+import { createToken, listTokens, revokeToken, stillGood, tokenById, type Caller, type Token } from './auth'
 import { openDatabase } from './db'
 import { openEvidence } from './evidence'
 import { openFiles, type FileLimits } from './files'
 import { handler } from './http'
+import { openLinks } from './links'
 import { openLive, type Live, type LiveData } from './live'
-import { openSessions, tokenGood } from './sessions'
+import { openSessions } from './sessions'
 import { openSlot, type Slot, type SlotSpec } from './slots'
 
 declare const __TORQ_CLI_VERSION__: string | undefined
@@ -37,7 +38,7 @@ export interface GateOptions {
   /** How often limits, revoked tokens and pings are looked at. */
   tickMs?: number
   reconnectMs?: number
-  limits?: Partial<FileLimits & { packageBytes: number }>
+  limits?: Partial<FileLimits & { packageBytes: number; evidenceBytes: number }>
 }
 
 export interface Gate {
@@ -63,6 +64,8 @@ export async function startGate(options: GateOptions): Promise<Gate> {
   const db = openDatabase(dataDir)
   const files = openFiles(dataDir, { now, random, freeBytes, limits: options.limits })
   const evidence = openEvidence(dataDir)
+  const maxMs = options.maxMinutes * 60_000
+  const links = openLinks({ db, now, random, maxMs })
   let slots: Slot[] = []
   let live: Live
   const sessions = openSessions({
@@ -70,13 +73,15 @@ export async function startGate(options: GateOptions): Promise<Gate> {
     live: () => live,
     slots: () => slots,
     idleMs: options.idleMinutes * 60_000,
-    maxMs: options.maxMinutes * 60_000,
+    maxMs,
     keepMs: options.keepDays * DAY_MS,
     keepBytes: options.keepBytes,
     limits: { ...LIMITS, ...options.limits },
     secrets: options.slots.map((slot) => slot.secret),
   })
-  live = openLive({ now, good: (token) => tokenGood(db, token, now()), hello: sessions.hello })
+  const good = (caller: Caller): boolean =>
+    caller.kind === 'view' ? links.good(caller.view) : stillGood(tokenById(db, caller.token.id), now())
+  live = openLive({ now, good, ...sessions })
   await sessions.recover()
   const used = (boot: string): boolean => db.query('SELECT 1 FROM sessions WHERE boot = ?').get(boot) !== null
   slots = options.slots.map((spec) =>
@@ -86,6 +91,7 @@ export async function startGate(options: GateOptions): Promise<Gate> {
     try {
       sessions.tick()
       live.tick()
+      links.sweep()
     } catch (error) {
       log(`The gate's tick failed: ${error instanceof Error ? error.message : String(error)}`)
     }
@@ -98,7 +104,7 @@ export async function startGate(options: GateOptions): Promise<Gate> {
     // Bun ends a request that is quiet for 10 seconds unless told, and an upload over home Wi-Fi may stall.
     idleTimeout: 255,
     fetch: handler({
-      ...{ db, files, evidence, sessions, live, now, name, origin, version, emulator, freeBytes, log },
+      ...{ db, files, evidence, sessions, links, live, now, random, name, origin, version, emulator, freeBytes, log },
     }),
     websocket: live.handlers,
   })

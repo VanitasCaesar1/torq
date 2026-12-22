@@ -150,6 +150,21 @@ describe('summary.md', () => {
   })
 })
 
+describe('a report of more than one video', () => {
+  test('shows the first, and holds each at its offset', () => {
+    const page = reportHtml(
+      input({
+        videos: [
+          { name: 'video.mp4', offsetMs: 400, seconds: 60 },
+          { name: 'video-2.mp4', offsetMs: 61_000.4, seconds: 5 },
+        ],
+      }),
+      (file) => file,
+    )
+    expect(page).toContain('data-offset="61000" src="video-2.mp4" hidden>')
+  })
+})
+
 describe('writeReports', () => {
   let out: string
   beforeEach(async () => {

@@ -3,10 +3,22 @@
 import type { Database } from 'bun:sqlite'
 import { availableParallelism, totalmem } from 'node:os'
 import type { Server } from 'bun'
-import { LIMITS, parseStartOrder, PROTOCOL, ProtocolError, type ErrorBody, type HostInfo } from '../protocol'
-import { hostAllowed, notFound, originAllowed, Refusal, tokenOf } from './auth'
+import { SHOT_NAMES } from '../../report/data'
+import {
+  LIMITS,
+  parseEnter,
+  parseLinkOrder,
+  parseStartOrder,
+  PROTOCOL,
+  ProtocolError,
+  type ErrorBody,
+  type HostInfo,
+  type Link,
+} from '../protocol'
+import { hostAllowed, isSecure, notFound, originAllowed, Refusal, tokenOf, type Caller, type Token } from './auth'
 import type { Evidence } from './evidence'
 import type { Files } from './files'
+import type { Links } from './links'
 import type { Live, LiveData } from './live'
 import type { Sessions } from './sessions'
 
@@ -15,8 +27,10 @@ export interface Routes {
   files: Files
   evidence: Evidence
   sessions: Sessions
+  links: Links
   live: Live
   now: () => number
+  random: (bytes: number) => Uint8Array
   name: string
   origin: string | null
   version: string
@@ -41,25 +55,41 @@ async function readJson(request: Request): Promise<unknown> {
   }
 }
 
+/** The body, as `parse` takes it. */
+async function readBody<T>(request: Request, parse: (value: unknown) => T): Promise<T> {
+  const body = await readJson(request)
+  try {
+    return parse(body)
+  } catch (error) {
+    if (!(error instanceof ProtocolError)) throw error
+    throw new Refusal(400, 'bad_request', error.message)
+  }
+}
+
+const SESSION_ROUTE =
+  /^\/v1\/sessions\/([0-9a-z]{4})(?:\/(live|files|picture|report|links|shots)(?:\/([A-Za-z0-9./-]{1,100}))?)?$/
+/** How long a report's address works. */
+const REPORT_MS = 3600_000
+
+const cookieName = (session: string, secure: boolean): string =>
+  secure ? `__Host-torq-sim-${session}` : `torq-sim-${session}`
+
+function cookieOf(request: Request, name: string): string | null {
+  for (const part of (request.headers.get('cookie') ?? '').split(';')) {
+    const at = part.indexOf('=')
+    if (part.slice(0, at).trim() === name) return part.slice(at + 1).trim()
+  }
+  return null
+}
+
 export function handler(routes: Routes): (request: Request, server: Server<LiveData>) => Promise<Response | undefined> {
-  const { db, files, evidence, sessions, live, origin } = routes
+  const { db, files, evidence, sessions, links, live, origin, now } = routes
+  /** The reports that have an address now, by the secret in it. */
+  const reports = new Map<string, { session: string; until: number }>()
 
-  async function route(request: Request, server: Server<LiveData>): Promise<Response | undefined> {
-    const host = request.headers.get('host')
-    if (!hostAllowed(host, origin)) throw new Refusal(421, 'wrong_host', 'This gate is not known by that name')
-    if (!originAllowed(request.headers.get('origin'), host as string))
-      throw new Refusal(403, 'wrong_origin', 'The request comes from another page')
-
+  /** What only a token may ask. */
+  async function forToken(token: Token, request: Request, pathname: string): Promise<Response> {
     const { method } = request
-    const { pathname, searchParams } = new URL(request.url)
-    if (method === 'GET' && pathname === '/v1/health')
-      return Response.json({ protocol: PROTOCOL, version: routes.version })
-
-    const token = tokenOf(db, request.headers.get('authorization'), routes.now())
-    if (token === null) throw new Refusal(401, 'not_signed_in', 'This needs a token that is known and has not ended')
-    // A session token is for agent-device's routes only, of which this gate has none.
-    if (token.kind === 'session') throw new Refusal(403, 'not_allowed', 'This token is not for this')
-
     if (method === 'GET' && pathname === '/v1/host')
       return Response.json({
         protocol: PROTOCOL,
@@ -83,38 +113,148 @@ export function handler(routes: Routes): (request: Request, server: Server<LiveD
       files.touch(token.id, file)
       return new Response(null, { status: 204 })
     }
-
     if (pathname === '/v1/sessions' && method === 'GET') return Response.json(sessions.list(token))
-    if (pathname === '/v1/sessions' && method === 'POST') {
-      const body = await readJson(request)
-      let order
-      try {
-        order = parseStartOrder(body)
-      } catch (error) {
-        if (!(error instanceof ProtocolError)) throw error
-        throw new Refusal(400, 'bad_request', error.message)
-      }
-      return Response.json(sessions.claim(token, order), { status: 201 })
+    if (pathname === '/v1/sessions' && method === 'POST')
+      return Response.json(sessions.claim(token, await readBody(request, parseStartOrder)), { status: 201 })
+    throw notFound()
+  }
+
+  /** `POST /v1/enter`: a link's secret for a view's cookie. */
+  async function enter(request: Request, secure: boolean): Promise<Response> {
+    const order = await readBody(request, parseEnter)
+    const { session: id } = order
+    const name = cookieName(id, secure)
+    // A person who opens a link that watches stays a person: they are trying the link they made.
+    const before = links.find(id, cookieOf(request, name))
+    if (before?.opens === true && order.secret.startsWith('w.'))
+      return Response.json(sessions.get({ kind: 'view', view: before }, id))
+    const { view, cookie } = links.enter(order)
+    const seconds = Math.floor((view.expiresAt - now()) / 1000)
+    return Response.json(sessions.get({ kind: 'view', view }, id), {
+      headers: {
+        'set-cookie': `${name}=${cookie}; Path=/; Max-Age=${seconds}; HttpOnly; SameSite=Strict${secure ? '; Secure' : ''}`,
+      },
+    })
+  }
+
+  /** What a token or a view may ask about one session. The caller may see the session: that was looked at. */
+  async function forSession(
+    request: Request,
+    caller: Caller,
+    id: string,
+    rest: string,
+    name: string | undefined,
+    base: string,
+  ): Promise<Response> {
+    const { method } = request
+    const opens = caller.kind === 'token' || caller.view.opens
+    const token = caller.kind === 'token' ? caller.token.id : caller.view.token
+    const no = new Refusal(403, 'not_allowed', 'This link does not allow this')
+    if (rest === 'files' && method === 'GET') {
+      if (caller.kind === 'view') throw no
+      if (name === undefined) return Response.json(evidence.list(id))
+      return evidence.serve(id, name, request.headers.get('range'))
+    }
+    if (rest === 'shots' && method === 'GET') {
+      if (name === undefined || !SHOT_NAMES.includes(name)) throw notFound()
+      return evidence.serve(id, `check/shots/${name}.png`, null)
+    }
+    if (name !== undefined) throw notFound()
+    if (rest === 'picture' && method === 'GET') return sessions.picture(id)
+    if (rest === 'report' && method === 'POST') {
+      if (!opens) throw no
+      if (sessions.get(caller, id).state !== 'ended')
+        throw new Refusal(409, 'not_ended', 'The report is there when the session has ended')
+      for (const [secret, { until }] of reports) if (until <= now()) reports.delete(secret)
+      const secret = Buffer.from(routes.random(32)).toString('base64url')
+      reports.set(secret, { session: id, until: now() + REPORT_MS })
+      return Response.json({ url: `${base}/e/${secret}/session/report.html` })
+    }
+    if (rest === 'links' && method === 'POST') {
+      if (!opens) throw no
+      const order = await readBody(request, parseLinkOrder)
+      if (order.kind === 'p' && (caller.kind === 'view' || caller.token.kind !== 'person')) throw no
+      if (sessions.get(caller, id).state === 'ended') throw new Refusal(409, 'ended', 'The session has ended')
+      const { secret, expiresAt } = links.make(id, order, token)
+      return Response.json({
+        url: `${base}/s/${id}#${secret}`,
+        expiresAt: new Date(expiresAt).toISOString(),
+      } satisfies Link)
+    }
+    if (rest === 'links' && method === 'DELETE') {
+      if (!opens) throw no
+      links.revoke(id)
+      return new Response(null, { status: 204 })
+    }
+    throw notFound()
+  }
+
+  async function route(request: Request, server: Server<LiveData>): Promise<Response | undefined> {
+    const host = request.headers.get('host')
+    if (!hostAllowed(host, origin)) throw new Refusal(421, 'wrong_host', 'This gate is not known by that name')
+    const from = request.headers.get('origin')
+    const wrongOrigin = new Refusal(403, 'wrong_origin', 'The request comes from another page')
+    if (!originAllowed(from, host as string, origin)) throw wrongOrigin
+
+    const { method } = request
+    const { pathname, searchParams } = new URL(request.url)
+    const secure = isSecure(host as string, origin)
+    if (method === 'GET' && pathname === '/v1/health')
+      return Response.json({ protocol: PROTOCOL, version: routes.version })
+    if (method === 'POST' && pathname === '/v1/enter') return enter(request, secure)
+    const page = /^\/e\/([A-Za-z0-9_-]{43})\/([A-Za-z0-9./-]{1,100})$/.exec(pathname)
+    if (method === 'GET' && page !== null) {
+      const report = reports.get(page[1] as string)
+      if (report === undefined || report.until <= now()) throw notFound()
+      return evidence.page(report.session, page[2] as string, request.headers.get('range'))
     }
 
-    const match = /^\/v1\/sessions\/([0-9a-z]{4})(\/live|\/files(?:\/.*)?)?$/.exec(pathname)
-    if (match === null) throw notFound()
-    const [, id = '', rest] = match
-    if (rest === undefined) {
-      if (method === 'GET') return Response.json(sessions.get(token, id))
-      if (method === 'DELETE')
-        return Response.json(await sessions.stop(token, id, searchParams.get('evidence') === '1'))
-      throw notFound()
+    const authorization = request.headers.get('authorization')
+    const token = tokenOf(db, authorization, now())
+    const [, id, rest, name] = SESSION_ROUTE.exec(pathname) ?? []
+    let caller: Caller | null = token === null ? null : { kind: 'token', token }
+    // A token that is not good is not replaced by a cookie.
+    if (authorization === null && id !== undefined) {
+      const view = links.find(id, cookieOf(request, cookieName(id, secure)))
+      if (view !== null) caller = { kind: 'view', view }
     }
-    if (method !== 'GET') throw notFound()
-    // Another token's session is a 404 from here on.
-    sessions.get(token, id)
-    if (rest === '/live') {
-      if (server.upgrade(request, { data: live.data(id, token.id) })) return undefined
+    const isLive = rest === 'live' && name === undefined && method === 'GET'
+    // Browsers send a cookie for whatever page asks, so a request that does something has to say which page it was.
+    if (caller?.kind !== 'token' && (isLive || method !== 'GET') && from === null && caller !== null) throw wrongOrigin
+    if (isLive && authorization === null && from !== null) {
+      // The page can't read why a WebSocket was refused, so it is taken and closed with a code.
+      const version = searchParams.get('v')
+      const old = version !== null && version !== String(PROTOCOL)
+      const gone = caller === null && links.gone(id as string, cookieOf(request, cookieName(id as string, secure)))
+      if (server.upgrade(request, { data: live.data(id as string, caller, { pictures: true, old, gone }) }))
+        return undefined
       throw new Refusal(400, 'bad_request', 'This route is a WebSocket')
     }
-    if (rest === '/files') return Response.json(evidence.list(id))
-    return evidence.serve(id, rest.slice('/files/'.length), request.headers.get('range'))
+    if (caller === null) throw new Refusal(401, 'not_signed_in', 'This needs a token that is known and has not ended')
+    // A session token is for agent-device's routes only, of which this gate has none.
+    if (caller.kind === 'token' && caller.token.kind === 'session')
+      throw new Refusal(403, 'not_allowed', 'This token is not for this')
+    if (id === undefined) {
+      if (caller.kind === 'view') throw notFound()
+      return forToken(caller.token, request, pathname)
+    }
+
+    // Another token's session is a 404 from here on.
+    const session = sessions.get(caller, id)
+    if (rest === undefined) {
+      if (method === 'GET') return Response.json(session)
+      if (method !== 'DELETE') throw notFound()
+      if (caller.kind === 'view' && !caller.view.opens)
+        throw new Refusal(403, 'not_allowed', 'This link does not allow this')
+      const wants = { evidence: searchParams.get('evidence') === '1', force: searchParams.get('force') === '1' }
+      return Response.json(await sessions.stop(caller, id, wants))
+    }
+    if (isLive) {
+      const pictures = searchParams.get('pictures') !== '0'
+      if (server.upgrade(request, { data: live.data(id, caller, { pictures, old: false }) })) return undefined
+      throw new Refusal(400, 'bad_request', 'This route is a WebSocket')
+    }
+    return forSession(request, caller, id, rest, name, origin ?? `http://${host}`)
   }
 
   return async (request, server) => {

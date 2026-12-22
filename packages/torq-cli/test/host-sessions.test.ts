@@ -102,10 +102,11 @@ describe('a claim', () => {
     const first = (await gate.claim(person, { keep: true })).session
     await ordered(slot)
     slot.send({ t: 'result', result: sampleResult(), crash: null })
+    slot.send({ t: 'opened' })
     await gate.reaches(person, first.id, 'open')
     // Another token's, and an order that is refused, end nothing.
     expect((await gate.order(agent)).status).toBe(409)
-    gate.freeBytes(1024)
+    gate.freeBytes(1024 ** 3)
     expect((await gate.order(person)).status).toBe(507)
     gate.freeBytes(100 * 1024 ** 3)
     expect((await gate.session(person, first.id)).state).toBe('open')
@@ -197,7 +198,14 @@ describe('a session', () => {
       'crash.txt',
     ])
     const folder = join(gate.dataDir, 'evidence', session.id)
-    expect(readdirSync(folder).sort()).toEqual(['app.log', 'check', 'crash.txt', 'session.json', 'tape.jsonl'])
+    expect(readdirSync(folder).sort()).toEqual([
+      'app.log',
+      'check',
+      'crash.txt',
+      'session',
+      'session.json',
+      'tape.jsonl',
+    ])
     expect(await Bun.file(join(folder, 'check', 'result.json')).json()).toEqual(result)
     expect(await Bun.file(join(folder, 'check', 'report.html')).text()).toContain('data:image/png;base64,')
     await until(() => slot.ends() === 1)
@@ -208,6 +216,7 @@ describe('a session', () => {
     const { session } = await gate.claim(person, { keep: true })
     await ordered(slot)
     slot.send({ t: 'result', result: sampleResult(), crash: null })
+    slot.send({ t: 'opened' })
     expect((await gate.reaches(person, session.id, 'open')).result?.result).toBe('healthy')
     slot.restart('booting')
     const ended = await gate.reaches(person, session.id, 'ended')
@@ -388,6 +397,7 @@ describe('a session', () => {
     await gate.reaches(person, session.id, 'checking')
     gate.advance(60 * MINUTE)
     slot.send({ t: 'result', result: sampleResult(), crash: null })
+    slot.send({ t: 'opened' })
     const opened = await gate.reaches(person, session.id, 'open')
     expect(opened.endsAt).toBe(new Date(gate.now() + 30 * MINUTE).toISOString())
 
@@ -515,6 +525,7 @@ describe('a slot', () => {
     const first = (await gate.claim(person, { keep: true })).session
     await ordered(slot)
     slot.send({ t: 'result', result: sampleResult(), crash: null })
+    slot.send({ t: 'opened' })
     await gate.reaches(person, first.id, 'open')
     await gate.claim(person)
     await until(() => slot.ends() === 1)
@@ -562,6 +573,7 @@ describe('a gate that restarts', () => {
     const { session } = await gate.claim(person, { keep: true })
     await ordered(slot)
     slot.send({ t: 'result', result: sampleResult(), crash: null })
+    slot.send({ t: 'opened' })
     await gate.reaches(person, session.id, 'open')
     await gate.restart()
     const ended = await gate.session(person, session.id)
