@@ -6,6 +6,7 @@
  *   bun e2e/run.ts --only=stability   only the framework-id measurement
  *   bun e2e/run.ts --only=assets      only the updates-with-assets scenario
  *   bun e2e/run.ts --only=move        only the move-to-Docker scenario (starts its own Workers and Docker servers)
+ *   bun e2e/run.ts --only=sim         only the `torq sim check` scenario (a fake adb, the Kotlin device)
  *   --update-results                  also rewrite the tracked e2e/RESULTS.md (the run's target's section only)
  *   --target docker                   run against `bun dist/bun.js` (the Docker entry, no container) instead of the Workers
  *
@@ -52,6 +53,7 @@ import { syntheticMapText, type MapPoint } from './lib/maps'
 import { CLI_BIN, LOGS, WORK, WRANGLER } from './lib/paths'
 import { initTorq, prepareApp } from './lib/scaffold'
 import { buildPackages, mapFetch, parseTarget, startServer, type LocalServer } from './lib/server'
+import { simScenario } from './lib/sim'
 import { measureFrameworkStability } from './lib/stability'
 import {
   allResults,
@@ -4437,9 +4439,11 @@ async function main(): Promise<void> {
   await mkdir(LOGS, { recursive: true })
   const started = Date.now()
   console.log(`torq e2e. work dir ${WORK}`)
-  // The move scenario makes its own apps, from `torq init`.
+  // The move scenario makes its own apps, from `torq init`, and the sim scenario makes its own builds.
   const source: Awaited<ReturnType<typeof prepareApp>> =
-    only === 'move' ? { kind: 'none', reason: 'the move scenario makes its own apps' } : await prepareApp()
+    only === 'move' || only === 'sim'
+      ? { kind: 'none', reason: `the ${only} scenario needs no app` }
+      : await prepareApp()
 
   if (only === 'stability') {
     if (source.kind === 'none') throw new Error(source.reason)
@@ -4468,6 +4472,8 @@ async function main(): Promise<void> {
     setCheckPrefix('')
     if (only === 'move') {
       await moveScenario()
+    } else if (only === 'sim') {
+      await simScenario(server)
     } else if (only === 'assets') {
       for (const platform of PLATFORMS) await assetsScenario(platform)
     } else if (only === 'notifications') {
@@ -4491,6 +4497,8 @@ async function main(): Promise<void> {
       await notificationsScenarios()
       if (world instanceof CliWorld) await scoped(() => rotationScenario(world as CliWorld))
       await errorLimitCheck()
+      // After the error limit check: its devices send frames to their own servers, which that count must not include.
+      await simScenario(server)
       await verifyMatrix()
       if (world instanceof CliWorld && source.kind === 'app') {
         await cliExtras(world, source.how)
