@@ -8,7 +8,7 @@ export const TUNNELS = `${SIM}/tunnels`
 export const HOME = homedir()
 /** What a developer's shell has. Nothing of the runner's own. */
 export const ENV: Record<string, string> = {
-  ...{ HOME, USER: process.env.USER as string, LANG: 'C.UTF-8' },
+  ...{ HOME, USER: process.env.USER ?? 'root', LANG: 'C.UTF-8' },
   PATH: '/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin',
 }
 

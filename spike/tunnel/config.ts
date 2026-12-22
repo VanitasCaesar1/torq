@@ -37,6 +37,8 @@ async function works(name: string, config: string, extra?: () => Promise<[boolea
   const now = await T.left()
   T.result('4', now.keepers.length === 0 && now.ssh.length === 0 && now.folders.length === 0, `${name}: nothing is left after sim stop`, now)
 }
+/** `ssh -J` starts an `ssh` of its own, which knows `IgnoreUnknown` only from a line above the hosts. */
+const IGNORES = 'IgnoreUnknown UseKeychain,NotAWord\n'
 const with_ = (...lines: string[]) => T.PLAIN + lines.map((line) => `  ${line}\n`).join('')
 
 const FORWARDS = ['LocalForward 15432 localhost:5432', 'LocalForward [::1]:15432 localhost:5432']
@@ -70,7 +72,7 @@ await works('ControlMaster auto with ControlPersist, no master', with_(...MASTER
 })
 await works('ForkAfterAuthentication yes', with_('ForkAfterAuthentication yes'))
 await works('RemoteCommand and RequestTTY force', with_('RemoteCommand tmux', 'RequestTTY force'))
-await works('its own IgnoreUnknown', with_('IgnoreUnknown UseKeychain,NotAWord', 'UseKeychain yes', 'NotAWord yes'))
+await works('its own IgnoreUnknown', IGNORES + with_('UseKeychain yes', 'NotAWord yes'))
 await works('StreamLocalBindMask 0000 and a taken RemoteForward', with_('StreamLocalBindMask 0000', 'StreamLocalBindUnlink yes', 'RemoteForward 2201 localhost:1'), async () => {
   const { folder } = T.keptSsh()!
   const said = JSON.parse((await T.as('eve', 'python3', '/srv/spike/eve.py', 'paths', `${folder}/s`)).out) as Record<string, Record<string, string>>
@@ -82,7 +84,8 @@ await works('ProxyJump through a second sshd', jump, async () => {
   return [/Accepted publickey/.test(log) || log !== '', `the second sshd saw it (${log.split('\n').length} lines of its log)`]
 })
 await works('AllowStreamLocalForwarding no on the server', T.PLAIN.replace('2201', '2203'))
-await works('all of it at once', with_(...FORWARDS, ...MASTER, 'ControlPersist 30', 'IgnoreUnknown UseKeychain', 'UseKeychain yes', 'ForkAfterAuthentication yes', 'ClearAllForwardings yes', 'ExitOnForwardFailure yes', 'ServerAliveCountMax 9999') + jump.slice(T.PLAIN.length))
+await works('RequestTTY force alone', with_('RequestTTY force'))
+await works('all of it at once', IGNORES + with_(...FORWARDS, ...MASTER, 'ControlPersist 30', 'UseKeychain yes', 'ForkAfterAuthentication yes', 'RemoteCommand tmux', 'RequestTTY force', 'ClearAllForwardings yes', 'ExitOnForwardFailure yes', 'ServerAliveCountMax 9999') + jump.slice(T.PLAIN.length))
 await T.run(['ssh', '-O', 'exit', 'vps'])
 
 // What must fail, with words that help.
@@ -105,7 +108,7 @@ const pty = (env: Record<string, string>, ...args: string[]) =>
 const listed = await pty({ TYPE: 'spike-words' }, 'sim', 'list')
 T.result('4', listed.out.includes(`vps/${id}  open`), 'a passphrase typed on a terminal: sim list', listed.out)
 const typed = await pty({ TYPE: 'spike-words' }, 'sim', 'open', `vps/${id}`, '--print')
-T.result('4', typed.code !== 0 && /passphrase, add it to ssh-agent/.test(typed.out) && /ASKED 1$/.test(typed.out), `a passphrase typed on a terminal, no agent: sim open names ssh-add, and asks once (exit ${typed.code}, ${typed.ms} ms)`, typed.out)
+T.result('4', typed.code !== 0 && /passphrase, add it to ssh-agent/.test(typed.out) && typed.out.endsWith('ASKED 1'), `a passphrase typed on a terminal, no agent: sim open names ssh-add, and asks once (exit ${typed.code}, ${typed.ms} ms)`, typed.out)
 await Bun.sleep(1500)
 T.result('4', T.clean(await T.left()), 'a passphrase: nothing is left', await T.left())
 const agent = await T.run(['ssh-agent', '-s'])

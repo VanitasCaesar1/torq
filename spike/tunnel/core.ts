@@ -42,7 +42,8 @@ for (const signal of ['TERM', 'KILL'] as const) {
 await T.sshdDown()
 await down()
 await Bun.sleep(12_000)
-T.result('2', (await T.torq(['sim', 'list'])).out.includes('Tunnel to vps'), 'the tunnel stays while sshd is away')
+const without = await T.torq(['sim', 'list'])
+T.result('2', without.out.includes('Tunnel to vps'), 'the tunnel stays while sshd is away', without.out + without.err)
 await T.sshdUp()
 await again('sshd was away for 12 s', 30_000)
 await T.gateDown()
@@ -55,6 +56,7 @@ const after = await T.torq(['sim', 'list'])
 T.note(`sessions after the gate started again: ${after.out}`)
 
 // A terminal that is closed.
+T.note(`the kept tunnel after its session ended with the gate: ${JSON.stringify(T.record()?.sessions)}`)
 const two = await T.session()
 const terminal = await T.run(['python3', '/srv/spike/terminal.py', 'torq', 'sim', 'open', `vps/${two}`, '--print'])
 await Bun.sleep(1500)

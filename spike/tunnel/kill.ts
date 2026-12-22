@@ -4,7 +4,7 @@ import * as T from './lib'
 T.sshConfig(T.PLAIN)
 await T.server()
 await T.add()
-const id = await T.session()
+let id = await T.session()
 const open = () => T.torq(['sim', 'open', `vps/${id}`, '--print'])
 const recovers = async (what: string) => {
   const ran = await open()
@@ -24,6 +24,8 @@ await Bun.sleep(2000)
 const orphan = await T.left()
 T.note(`a command killed while it waited leaves: ${JSON.stringify(orphan)}`)
 await T.gateUp()
+// The gate ended the first one when it started again.
+id = await T.session()
 await recovers('the command was killed')
 const later = await T.left()
 T.result('8', later.ssh.length === 1 && later.folders.length === 1, 'the killed command’s ssh and folder are gone after the next command', later)

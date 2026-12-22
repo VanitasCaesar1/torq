@@ -29,6 +29,26 @@ jobs:
           node-version: "22.11.0"
       - run: bun install --frozen-lockfile
       - run: bash spike/tunnel/suite.sh
+  # OpenSSH 8.2, which does not know `ForkAfterAuthentication`. The developer is root in this container.
+  old:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [core, config, kill]
+    runs-on: ubuntu-24.04
+    container: ubuntu:20.04
+    timeout-minutes: 15
+    steps:
+      - run: apt-get update -q && apt-get install -qy sudo git unzip curl ca-certificates python3 procps iproute2 openssh-client openssh-server
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: "1.4.5"
+      - run: bun install --frozen-lockfile
+      - run: HOME=/root bash spike/tunnel/setup.sh
+      - run: HOME=/root bun spike/tunnel/${{ matrix.part }}.ts
   tunnel:
     strategy:
       fail-fast: false
