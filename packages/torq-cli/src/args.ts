@@ -2,8 +2,11 @@ import { parseArgs } from 'node:util'
 import { WEBHOOK_EVENTS } from 'torq-server/src/notifications/events'
 import { CliError } from './errors'
 
-/** `hidden`: an experimental option. It is left out of help, and without the switch it is unknown. */
-type OptionSpec = { type: 'string' | 'boolean'; multiple?: boolean; short?: string; hidden?: boolean }
+/**
+ * `hidden`: an experimental option. It is left out of help, and without the switch it is unknown. `note` is its help
+ * line, printed with the switch only, so a hidden option is in neither `usage` nor `notes`.
+ */
+type OptionSpec = { type: 'string' | 'boolean'; multiple?: boolean; short?: string; hidden?: boolean; note?: string }
 
 export interface CommandSpec {
   usage: string
@@ -225,6 +228,11 @@ export const COMMANDS = {
       'dry-run': { type: 'boolean' },
       check: { type: 'boolean' },
       json: { type: 'boolean' },
+      'require-check': {
+        type: 'string',
+        hidden: true,
+        note: '--require-check <result.json>  publish only when this `torq sim check` result passed and was of exactly the Android update being published: its app id, code, assets and framework id. It is refused before anything is signed or sent, also with --force, and cannot be used with --platform ios, --check or --dry-run. With --platform all, iOS is published unchecked. It guards against mistakes, not against someone who edits the file (experimental)',
+      },
     },
     positionals: 0,
   },
@@ -1208,10 +1216,17 @@ function specOf(name: CommandName, subcommand: string | null): CommandSpec {
   return subcommand === null ? spec : (spec.subcommands?.[subcommand] ?? spec)
 }
 
-export function commandHelp(name: CommandName, subcommand: string | null = null): string {
+export function commandHelp(
+  name: CommandName,
+  subcommand: string | null = null,
+  { experimental = false }: { experimental?: boolean } = {},
+): string {
   const spec = specOf(name, subcommand)
   const lines = [spec.summary, '', `Usage: ${spec.usage}`]
   if (spec.notes) lines.push('', ...spec.notes)
+  if (experimental) {
+    for (const option of Object.values(spec.options)) if (option.hidden && option.note) lines.push(option.note)
+  }
   if (subcommand === null && spec.subcommands) {
     lines.push('', 'Subcommands:')
     for (const [sub, subSpec] of Object.entries<CommandSpec>(spec.subcommands)) {

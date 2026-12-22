@@ -16,6 +16,7 @@ import { realCliDeps, runCli, type CliDeps } from '../src/cli'
 import type { MoveServerConfig, RunningMoveServer } from '../src/commands/move-server'
 import type { Context } from '../src/context'
 import type { SimBuildInfo } from '../src/sim/build'
+import { readResultFile } from '../src/sim/result-file'
 import type { SimError, SimResult } from '../src/sim/types'
 import { axml } from './fixtures/artifacts/axml'
 import { rnHermes, rnResource, zipOf } from './fixtures/artifacts/make-fixtures'
@@ -559,8 +560,8 @@ describe('--also and --then', () => {
     await check(p, sim(), ['--then', 'stopped'])
     expect(thens[0]!.saved).toMatchObject({ result: 'healthy', exitCode: 5, then: { exitCode: null } })
     // Stopped there, that is what stays.
-    const left = JSON.parse(readFileSync(join(p.root, 'evidence/result.json'), 'utf8')) as SimResult
-    expect(left).toEqual(thens[0]!.saved)
+    const left = join(p.root, 'evidence/result.json')
+    await expect(readResultFile(left, 'result.json')).rejects.toThrow('then missing or not valid')
   })
 
   test("--then keeps a person's own Android SDK", async () => {
@@ -597,8 +598,7 @@ describe('the evidence', () => {
     const p = await project()
     const other = sim({}, (made) => (made.app.applicationId = 'dev.example.other'))
     expect((await check(p, other)).code).toBe(1)
-    const left = JSON.parse(readFileSync(join(p.root, 'evidence/result.json'), 'utf8')) as SimError
-    expect(left).toEqual({ v: 1, error: { message: 'the check did not finish' } })
+    await expect(readResultFile(join(p.root, 'evidence/result.json'), 'result.json')).rejects.toThrow('did not finish')
     expect((await check(p, sim())).code).toBe(0)
   })
 
