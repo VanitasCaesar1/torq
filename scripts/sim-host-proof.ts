@@ -25,7 +25,7 @@ import { SIM_IMAGE } from '../packages/torq-cli/src/sim/host/compose'
 import { saveHost } from '../packages/torq-cli/src/sim/host/hosts'
 import { GATE_PORT, SLOT_PORT } from '../packages/torq-cli/src/sim/host/protocol'
 import type { SimResult } from '../packages/torq-cli/src/sim/types'
-import { playReport, useLivePage } from '../packages/torq-dashboard/tests/live-page'
+import { openTypist, playReport, useLivePage, type Typist } from '../packages/torq-dashboard/tests/live-page'
 import { closeViewers, openViewer } from './lib/live-viewer'
 import { createProofApp, type ProofCode, type ProofFramework } from './lib/proof-app'
 
@@ -562,6 +562,126 @@ async function usesPage(client: HostClient, session: string): Promise<Outcome> {
   return { got, problems }
 }
 
+/** What the app says its note holds, in `tell` of `lib/proof-app.ts`. */
+interface Note {
+  length: number
+  sum: number
+  /** The first 1,000 characters. */
+  start: string
+}
+
+const noteOf = (text: string): Note => {
+  let sum = 0
+  for (let at = 0; at < text.length; at++) sum = (sum * 31 + text.charCodeAt(at)) | 0
+  return { length: text.length, sum, start: text.slice(0, 1000) }
+}
+
+const sameNote = (one: Note, other: Note): boolean => one.length === other.length && one.sum === other.sum
+
+async function noteNow(): Promise<Note> {
+  const said = await sh('what the note holds', adb('logcat', '-d', '-v', 'raw', '-s', 'ReactNativeJS'), { cwd: HOST })
+  const line = said.split('\n').findLast((one) => one.startsWith('Note '))
+  const [, length, sum, start] = /^Note (\d+) (-?\d+) (.*)$/.exec(line ?? '') ?? []
+  if (start === undefined) throw new Error('the app has said nothing about its note')
+  return { length: Number(length), sum: Number(sum), start: JSON.parse(start) as string }
+}
+
+/** Waits until the note holds this text, or until it no longer changes. Returns what it holds. */
+async function noteAfter(text: string): Promise<Note> {
+  const want = noteOf(text)
+  const until = Date.now() + 60_000
+  let before = await noteNow()
+  let since = Date.now()
+  while (!sameNote(before, want) && Date.now() < until && Date.now() - since < 6000) {
+    await Bun.sleep(300)
+    const now = await noteNow()
+    if (!sameNote(now, before)) since = Date.now()
+    before = now
+  }
+  return before
+}
+
+const brief = ({ length, start }: Note): string =>
+  `${length} characters, ${JSON.stringify(start.length > 40 ? `${start.slice(0, 40)}…` : start)}`
+
+interface TextCase {
+  name: string
+  text: string
+  /** Milliseconds a key, or `paste`. */
+  how: number | 'paste'
+  /** What is typed right after it. */
+  then?: string
+}
+
+const ACCENTS = 'éüñ你好₹😀abçd'
+const HINDI = 'नमस्ते दुनिया'
+const ascii = (length: number): string =>
+  'The quick brown fox jumps over the lazy dog, 0123456789 times. '.repeat(50).slice(0, length)
+const LINES_40 = Array.from({ length: 40 }, (_, n) => `line ${n + 1} of 40`).join('\n')
+
+const TEXTS: TextCase[] = [
+  { name: 'accents, 0 ms a key', text: ACCENTS, how: 0 },
+  { name: 'accents, 100 ms a key', text: ACCENTS, how: 100 },
+  { name: 'Hindi, 100 ms a key', text: HINDI, how: 100 },
+  { name: 'ASCII, 0 ms a key', text: ascii(100), how: 0 },
+  { name: 'a paste of é and 699 ASCII, then Enter', text: `é${ascii(699)}`, how: 'paste', then: '\n' },
+  { name: 'a paste of 40 lines', text: LINES_40, how: 'paste' },
+]
+
+/** Empties the note and puts the focus in it. The page's own keyboard may move the app, so both places are asked for. */
+async function freshNote(typist: Typist): Promise<void> {
+  await typist.tap(await shows('Empty the note'))
+  const empty = await noteAfter('')
+  if (empty.length !== 0) throw new Error(`the note was not emptied: ${brief(empty)}`)
+  await typist.tap(await shows('Note'))
+  await Bun.sleep(1000)
+}
+
+/** Text through the live page in Chrome, and what the app then says its field holds. */
+async function arrives(typist: Typist, { name, text, how, then = '' }: TextCase): Promise<string[]> {
+  await freshNote(typist)
+  await (how === 'paste' ? typist.paste(text) : typist.type(text, how))
+  if (then !== '') await typist.type(then, 0)
+  const got = await noteAfter(text + then)
+  const same = sameNote(got, noteOf(text + then))
+  console.log(`  ${same ? 'ok   ' : 'WRONG'} ${name}: wanted ${brief(noteOf(text + then))}, got ${brief(got)}`)
+  return same ? [] : [`${name}: ${brief(got)} instead of ${brief(noteOf(text + then))}`]
+}
+
+/** Text that waits as the person hands back is never typed, not even for the next one who drives. */
+async function staysOut(typist: Typist): Promise<string[]> {
+  await freshNote(typist)
+  // A paste for each letter, and a key between two, so that they can't be joined: that takes 6 seconds and more.
+  await typist.type('é\nü\nñ\n你\n好\n₹\nа\nб\n', 0)
+  await typist.handBack()
+  // What was on its way as they handed back.
+  await Bun.sleep(1500)
+  const first = await noteNow()
+  await typist.takeOver()
+  await Bun.sleep(6000)
+  const later = await noteNow()
+  const problems: string[] = []
+  if (first.length === 0 || first.length >= 16) problems.push(`the hand-back was not in the middle: ${brief(first)}`)
+  if (!sameNote(first, later)) problems.push(`after handing back the note went from ${brief(first)} to ${brief(later)}`)
+  return problems
+}
+
+async function typesText(client: HostClient, session: string): Promise<Outcome> {
+  const drive = await client.link(session, { kind: 'p', for: null })
+  const typist = await openTypist({ drive, launch: { channel: 'chrome' } })
+  try {
+    await typist.takeOver()
+    const problems: string[] = []
+    for (const one of TEXTS) problems.push(...(await arrives(typist, one)))
+    problems.push(...(await staysOut(typist)))
+    await freshNote(typist)
+    await typist.handBack()
+    return { got: `${TEXTS.length} texts arrived whole, and none after handing back`, problems }
+  } finally {
+    await typist.close()
+  }
+}
+
 // ---- An agent at the sim ------------------------------------------------------------------------------------------
 
 /** Long enough at 200 ms a character that a person takes over in the middle of it. */
@@ -877,6 +997,10 @@ try {
   if (FRAMEWORK === 'react-native')
     await proves('L3', 'the live page in a real browser', async () => usesPage(client, await openSession()))
   if (FRAMEWORK === 'react-native')
+    await proves('L4', 'text typed and pasted on the live page reaches the app as it was', async () =>
+      typesText(client, await openSession()),
+    )
+  if (FRAMEWORK === 'react-native')
     await proves('A1', 'an agent drives the sim, and a person takes over from it', async () =>
       agentDrives(app.root, app.torq, token, await openSession()),
     )
@@ -977,5 +1101,5 @@ if (process.env.GITHUB_STEP_SUMMARY)
   await writeFile(process.env.GITHUB_STEP_SUMMARY, `### sim host, ${FRAMEWORK}\n\n${table}\n`, { flag: 'a' })
 if (failure !== undefined) console.error(failure)
 // A run that stopped early is not a pass.
-const cases = FRAMEWORK === 'react-native' ? 11 : 7
+const cases = FRAMEWORK === 'react-native' ? 12 : 7
 process.exit(failure === undefined && rows.length === cases && rows.every((row) => row.passed) ? 0 : 1)

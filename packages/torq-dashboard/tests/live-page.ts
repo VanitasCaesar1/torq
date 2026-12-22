@@ -2,7 +2,7 @@
  * The live page in a real browser on a real sim, for `scripts/sim-host-proof.ts`. It is no test of Playwright's: the
  * script brings the host, the session and the links, and looks at the sim itself afterwards.
  */
-import { chromium, devices, type BrowserType, type LaunchOptions, type Page } from '@playwright/test'
+import { chromium, devices, type Browser, type BrowserType, type LaunchOptions, type Page } from '@playwright/test'
 import { join } from 'node:path'
 
 interface Spot {
@@ -89,6 +89,59 @@ export async function playReport(options: {
     return found
   } finally {
     await browser.close()
+  }
+}
+
+/** Someone who drives through the page with a keyboard, a mouse and a clipboard of their own. */
+export interface Typist {
+  page: Page
+  /** Takes over, when the page does not drive yet. */
+  takeOver: () => Promise<void>
+  handBack: () => Promise<void>
+  tap: (spot: Spot) => Promise<void>
+  /** One key after another, `ms` apart. A new line is Enter. */
+  type: (text: string, ms: number) => Promise<void>
+  /** Copies the text in the browser, and presses its shortcut to paste. */
+  paste: (text: string) => Promise<void>
+  close: () => Promise<void>
+}
+
+export async function openTypist(options: { drive: string; launch?: LaunchOptions }): Promise<Typist> {
+  const browser: Browser = await chromium.launch(options.launch)
+  try {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } })
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+    const page = await context.newPage()
+    await page.goto(options.drive)
+    await drawn(page)
+    return {
+      page,
+      async takeOver() {
+        await page.getByRole('button', { name: 'Take over' }).click()
+        await title(page, 'You are driving')
+        // The button ignores presses for a moment after it changed.
+        await page.waitForTimeout(700)
+      },
+      async handBack() {
+        await page.getByRole('button', { name: 'Hand back' }).click()
+        await title(page, 'Nobody is driving')
+        await page.waitForTimeout(700)
+      },
+      async tap(spot) {
+        const box = await page.locator('.sim-screen').boundingBox()
+        if (box === null) throw new Error('the page shows no screen')
+        await page.mouse.click(box.x + spot.x * box.width, box.y + spot.y * box.height)
+      },
+      type: (text, ms) => page.keyboard.type(text, { delay: ms }),
+      async paste(text) {
+        await page.evaluate((value) => navigator.clipboard.writeText(value), text)
+        await page.keyboard.press('Control+V')
+      },
+      close: () => browser.close(),
+    }
+  } catch (error) {
+    await browser.close()
+    throw error
   }
 }
 

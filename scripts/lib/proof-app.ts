@@ -54,8 +54,20 @@ import { asks, behavior } from './proof'
 if (behavior === 'abort-on-load') NativeModules.CrashNow?.abortNow()
 if (behavior === 'kill-on-load') NativeModules.CrashNow?.killNow()
 ${ON_LOAD}
+/** The app's own word for what its text field holds: its length, a sum over all of it, and how it begins. */
+function tell(text) {
+  let sum = 0
+  for (let at = 0; at < text.length; at++) sum = (sum * 31 + text.charCodeAt(at)) | 0
+  console.log(['Note', text.length, sum, JSON.stringify(text.slice(0, 1000))].join(' '))
+}
+
 function Screen() {
   const [taps, setTaps] = useState(0)
+  const [note, setNote] = useState('')
+  const write = (text) => {
+    tell(text)
+    setNote(text)
+  }
   if (behavior === 'throw-on-render') throw new Error('proof: throw on render')
 ${EFFECT}  useEffect(() => {
     if (asks) void PermissionsAndroid.request('android.permission.POST_NOTIFICATIONS').catch(() => {})
@@ -69,6 +81,20 @@ ${EFFECT}  useEffect(() => {
         Tapped {taps}
       </Text>
       <TextInput placeholder="Type here" autoCorrect={false} style={{ fontSize: 24, width: 240 }} />
+      {/* At the top, where Android's keyboard does not cover it, and beside the rest on a screen that lies. */}
+      <View style={{ position: 'absolute', top: 60, left: 8, width: 160 }}>
+        <Text style={{ fontSize: 18, padding: 8 }} onPress={() => write('')}>
+          Empty the note
+        </Text>
+        <TextInput
+          placeholder="Note"
+          multiline
+          autoCorrect={false}
+          value={note}
+          onChangeText={write}
+          style={{ fontSize: 14, height: 90 }}
+        />
+      </View>
     </View>
   )
 }
