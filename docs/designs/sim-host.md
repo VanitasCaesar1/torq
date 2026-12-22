@@ -698,10 +698,11 @@ were read too late, and at rest none of 1,600. The next text is then there twice
 told. A native field lost none of 200. An app that does not answer holds the next paste up for 12 seconds: Android has
 dropped the paste key by then. Meanwhile texts, keys, scrolls and new touches wait in one queue, in order. Texts next to
 each other become one paste, and scrolls next to each other one scroll. A finger that is down already is not held back.
-The queue holds 200 entries and 20,000 characters; past that nothing more is taken until it is empty, so that no Enter
-follows half a text. What waits is dropped, never sent later, when control changes hands, when the video is started
-again and when the session ends. The slot's log says that something was dropped, and never what. A person who still
-drives is told on the page.
+The queue holds 200 entries and 20,000 characters; past that nothing more is taken until it is empty, and then no text
+and no key until no piece of a long paste has come for a second, so that no later piece and no Enter follows half a
+text. What waits is dropped, never sent later, when control changes hands, when the video is started again and when the
+session ends. The slot's log says that something was dropped, and never what. A person who still drives is told on the
+page.
 
 The server does not send the sim's clipboard by itself (`clipboard_autosync=false`). When the slot asks for it, as
 above, it passes over the text that comes back and keeps none of it: only that an answer came matters. An agent's
