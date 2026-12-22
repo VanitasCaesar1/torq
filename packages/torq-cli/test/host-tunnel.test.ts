@@ -43,6 +43,10 @@ interface World {
   table: Map<number, string>
   /** What the gate says its sessions are. */
   sessions: { id: string; state: string }[]
+  /** The token the gate takes. */
+  token: string
+  /** Lets the machine of the keeper that was started last sleep. */
+  asleep: (ms: number) => void
   answers: boolean
   /** Health fails; everything else is answered. */
   unhealthy: boolean
@@ -68,6 +72,7 @@ function world(): World {
   let time = 0
   const made = { ssh: [], keepers: [], table: new Map([[process.pid, 'torq']]) } as unknown as World
   Object.assign(made, {
+    token: TOKEN,
     unbound: false,
     sessions: [],
     answers: true,
@@ -88,7 +93,7 @@ function world(): World {
           if (!made.answers) return new Response('no', { status: 502 })
           if (new URL(request.url).pathname === '/v1/health')
             return made.unhealthy ? new Response('no', { status: 502 }) : Response.json({ protocol: 1, version: 't' })
-          if (request.headers.get('authorization') !== `Bearer ${TOKEN}`) return new Response('', { status: 401 })
+          if (request.headers.get('authorization') !== `Bearer ${made.token}`) return new Response('', { status: 401 })
           made.asked++
           return Response.json(made.sessions)
         },
@@ -120,6 +125,7 @@ function world(): World {
       made.table.set(own, `keeper-${own}`)
       let clock = time
       made.keeperTime = () => clock
+      made.asleep = (ms) => void (clock += ms)
       const mine: TunnelDeps = {
         ...deps,
         pid: own,
@@ -383,10 +389,62 @@ describe('the tunnel that stays', () => {
     on.sessions = [{ id: 'aaaa', state: 'open' }]
     await keep(on, root, 'aaaa')
     on.answers = false
-    on.scale = 600
+    // Not so fast that a round looks like a machine that slept.
+    on.scale = 100
     await on.keepers[0]
     expect(on.ssh[0]?.running).toBe(false)
     expect(existsSync(join(root, '.torq/sim/tunnels/vps.json'))).toBe(false)
+  })
+
+  test('goes on after the machine slept for hours, with the whole time to find the gate again', async () => {
+    const on = world()
+    const root = await app()
+    on.sessions = [{ id: 'aaaa', state: 'open' }]
+    const url = await keep(on, root, 'aaaa')
+    on.asleep(5 * 3600_000)
+    on.ssh[0]?.end()
+    await until(() => on.ssh.length === 2)
+    expect((await fetch(`${url}/v1/health`)).ok).toBe(true)
+    on.answers = false
+    on.scale = 100
+    await on.keepers[0]
+    expect(on.keeperTime()).toBeLessThan(5 * 3600_000 + 2.2 * 3600_000)
+  })
+
+  test('starts ssh again when the new one never signs in', async () => {
+    const on = world()
+    const root = await app()
+    on.sessions = [{ id: 'aaaa', state: 'open' }]
+    const url = await keep(on, root, 'aaaa')
+    on.signsIn = true
+    on.ssh[0]?.end()
+    await until(() => on.ssh.length === 2)
+    // Any ssh that starts from here on would work.
+    on.signsIn = false
+    on.scale = 20
+    await until(() => on.ssh.length === 3)
+    expect(on.ssh[1]?.running).toBe(false)
+    expect(await keep(on, root, 'aaaa')).toBe(url)
+    await dropSession(root, 'vps', 'aaaa', on.deps)
+  })
+
+  test('uses the token of a host that was added again, and ends with a host that is gone', async () => {
+    const on = world()
+    const root = await app()
+    on.sessions = [
+      { id: 'aaaa', state: 'ended' },
+      { id: 'bbbb', state: 'open' },
+    ]
+    const url = await keep(on, root, 'aaaa')
+    on.token = `torq_sim_${'n'.repeat(43)}`
+    await saveHost(root, 'vps', { ssh: TARGET, dir: 'torq', token: on.token, tokenName: null })
+    expect(await keep(on, root, 'bbbb')).toBe(url)
+    on.scale = 100
+    await until(() => on.asked > 2)
+    expect((await listTunnels(root, on.deps))[0]?.sessions).toEqual(['aaaa', 'bbbb'])
+    await saveHost(root, 'vps', { ssh: 'me@other', dir: 'torq', token: on.token, tokenName: null })
+    await on.keepers[0]
+    expect(await listTunnels(root, on.deps)).toEqual([])
   })
 
   test('ends its ssh when the keeper gets SIGTERM', async () => {
@@ -517,6 +575,23 @@ describe('the tunnel that stays', () => {
     expect(await listTunnels(root, on.deps)).toEqual([])
     expect(on.ssh[0]?.running).toBe(false)
     expect(on.table.get(record?.pid as number)).toBe('someone else')
+  })
+
+  test("a killed one's socket folder is removed, and no other folder", async () => {
+    const on = world()
+    const root = await app()
+    const made = socketFolder()
+    writeFileSync(made.socket, '')
+    const other = await mkdtemp(join(tmpdir(), 'mine-'))
+    const file = join(root, '.torq/sim/tunnels/vps.json')
+    await mkdir(dirname(file), { recursive: true })
+    const gone = { v: 1, root, host: 'vps', target: TARGET, port: 4000, sessions: ['aaaa'], pid: 700, start: 'gone' }
+    for (const folder of [made.folder, other]) {
+      writeFileSync(file, JSON.stringify(gone))
+      writeFileSync(file.replace('.json', '.ssh'), JSON.stringify({ pid: 701, start: 'gone', folder }))
+      expect(await listTunnels(root, on.deps)).toEqual([])
+    }
+    expect([existsSync(made.folder), existsSync(other)]).toEqual([false, true])
   })
 
   test('commands at the same moment lose no session of each other', async () => {
