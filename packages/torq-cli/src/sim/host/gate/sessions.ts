@@ -69,6 +69,18 @@ export interface Sessions {
   page: (id: string, view: string, message: PageMessage) => RefusedInput | null
   heard: (id: string, view: string) => void
   drives: (id: string, view: string) => boolean
+  /** An agent got a token: its daemon starts, now or when the session opens. */
+  wantsAgent: (id: string) => void
+  /**
+   * A command of the agent's that the gate has read. Refuses it, or marks it and says where it goes. `done` is called
+   * once the answer is here.
+   */
+  agent: (
+    id: string,
+    command: { change: boolean; tape: string | null },
+  ) => { refused: 'not_open' | 'person' | 'person_gone' } | { slot: Slot; ended: AbortSignal; done: () => void }
+  /** Why a person's turn refuses this now, for a command that got no answer. */
+  taken: (id: string) => 'person' | 'person_gone' | null
   /** Tells everyone that the number of watchers changed. */
   watched: (id: string) => void
   slots: () => HostInfo['slots']
@@ -95,6 +107,12 @@ interface Active {
   tape: Tape
   control: Control
   doings: Doings
+  /** The same reading command again and again, which waits to be one mark. */
+  reading: { text: string; count: number; at: number; last: number } | null
+  /** The marks of an agent's reading. They don't count towards the end of the session. */
+  reads: number
+  agentWanted: boolean
+  agentStarted: boolean
   recorder: Recorder
   settings: Settings
   /** The last picture asked for over HTTP. */
@@ -134,6 +152,10 @@ const SWEEP_MS = 600_000
 /** What is marked besides an agent's reading. So nobody can fill the tape to hide what they do next. */
 const MARKS = 5000
 const SCREEN_MS = 1000
+/** After this many marks for reading there are no more of them. */
+const READ_MARKS = 1000
+/** A reading that stays quiet this long is written. */
+const READ_PAUSE_MS = 3000
 /** With less than this left on the disk, sessions end while there is still room to write how. */
 const LAST_BYTES = 512 * 1024 * 1024
 /** The lines of the log a new viewer gets. */
@@ -221,10 +243,21 @@ export function openSessions(options: SessionsOptions): Sessions {
   function markAt(active: Active, at: number, kind: Mark['kind'], text: string, tone: Mark['tone'] = null): void {
     const added = active.tape.add(at - active.claimedAt, kind, text, tone)
     options.live().publish(active.session.id, { t: 'mark', mark: added })
-    if (added.n >= MARKS) void end(active, 'too_long')
+    if (added.n - active.reads >= MARKS) void end(active, 'too_long')
+  }
+
+  function flushReading(active: Active): void {
+    const { reading } = active
+    if (reading === null) return
+    active.reading = null
+    if (active.reads >= READ_MARKS) return
+    active.reads++
+    const times = reading.count === 1 ? '' : ` (${reading.count} times)`
+    markAt(active, reading.at, 'agent', `${reading.text}${times}`)
   }
 
   function mark(active: Active, kind: Mark['kind'], text: string, tone: Mark['tone'] = null): void {
+    flushReading(active)
     active.doings.flush()
     markAt(active, now(), kind, text, tone)
   }
@@ -284,7 +317,10 @@ export function openSessions(options: SessionsOptions): Sessions {
   async function finish(active: Active, by: EndedBy, message: string | null): Promise<void> {
     const { session, order } = active
     if (active.writing !== null) await active.writing
+    flushReading(active)
     active.doings.flush()
+    // Its `session` tokens end with it.
+    db.query("DELETE FROM tokens WHERE kind = 'session' AND session = ?").run(session.id)
     const folder = evidence.folder(session.id)
     const left = active.slot === null ? finishLeftover(folder, offsetOf(active)) : active.recorder.end()
     const videos = await left.catch((error: unknown): VideoRecord[] => {
@@ -458,6 +494,11 @@ export function openSessions(options: SessionsOptions): Sessions {
         changed: (event) => controlled(active, event),
       }),
       doings: openDoings({ now, mark: (at, text) => markAt(active, at, 'person', text) }),
+      reading: null,
+      // A gate that was stopped left its marks on the disk. They are not counted again.
+      reads: 0,
+      agentWanted: false,
+      agentStarted: false,
       recorder: openRecorder({
         folder,
         now,
@@ -575,6 +616,50 @@ export function openSessions(options: SessionsOptions): Sessions {
     active.session.state = 'open'
     active.usedAt = now()
     changed(active)
+    startAgent(active)
+  }
+
+  // ---- what an agent does -------------------------------------------------------------------------------------------
+
+  function startAgent(active: Active): void {
+    if (!active.agentWanted || active.agentStarted || active.session.state !== 'open' || active.ending !== null) return
+    active.agentStarted = true
+    active.slot?.send({ t: 'start-agent', session: active.session.id })
+  }
+
+  function wantsAgent(id: string): void {
+    const active = live.get(id)
+    if (active === undefined) return
+    active.agentWanted = true
+    startAgent(active)
+  }
+
+  function agent(id: string, command: { change: boolean; tape: string | null }): ReturnType<Sessions['agent']> {
+    const active = live.get(id)
+    if (active === undefined || active.ending !== null || active.session.state !== 'open')
+      return { refused: 'not_open' }
+    const refused = active.control.agentBegins(command.change)
+    if (refused !== null) return { refused }
+    active.usedAt = now()
+    wantsAgent(id)
+    const text = command.tape === null ? null : mask(command.tape)
+    if (text !== null && command.change) mark(active, 'agent', text)
+    else if (text !== null) {
+      if (active.reading !== null && active.reading.text !== text) flushReading(active)
+      active.reading ??= { text, count: 0, at: now(), last: now() }
+      active.reading.count++
+      active.reading.last = now()
+    }
+    let done = false
+    return {
+      slot: active.slot as Slot,
+      ended: active.abort.signal,
+      done() {
+        if (done) return
+        done = true
+        active.control.agentDone()
+      },
+    }
   }
 
   // ---- what a person does -------------------------------------------------------------------------------------------
@@ -585,6 +670,9 @@ export function openSessions(options: SessionsOptions): Sessions {
     gave: 'The person handed back',
     left: 'The person left',
     idle: 'The person did nothing for 2 minutes',
+    // The agent's commands are marks of their own.
+    agent: null,
+    quiet: null,
   } as const
 
   function controlled(active: Active, event: keyof typeof CONTROL_MARKS): void {
@@ -683,8 +771,11 @@ export function openSessions(options: SessionsOptions): Sessions {
     } else if (message.t === 'opened') {
       if (!check) open(active)
       else if (active.order.keep && active.writing !== null) void active.writing.then(() => open(active))
-    } else if (message.t === 'stopped') active.control.stopped(message.turn)
-    else void end(active, 'failed', mask(message.message))
+    } else if (message.t === 'stopped') active.control.stopped(message.turn, message.daemonEnded)
+    else if (message.t === 'touch') {
+      if (active.control.holder().by === 'agent')
+        options.live().publish(active.session.id, { t: 'touch', x: message.x, y: message.y, by: 'agent' })
+    } else void end(active, 'failed', mask(message.message))
   }
 
   const events: SlotEvents = {
@@ -791,6 +882,13 @@ export function openSessions(options: SessionsOptions): Sessions {
     },
     picture,
     page,
+    wantsAgent,
+    agent,
+    taken(id) {
+      const holder = live.get(id)?.control.holder()
+      if (holder?.by !== 'person') return null
+      return holder.daemonEnded ? 'person_gone' : 'person'
+    },
     heard: (id, view) => live.get(id)?.control.heard(view),
     drives(id, view) {
       const holder = live.get(id)?.control.holder()
@@ -838,6 +936,7 @@ export function openSessions(options: SessionsOptions): Sessions {
           continue
         }
         active.doings.tick()
+        if (active.reading !== null && now() - active.reading.last >= READ_PAUSE_MS) flushReading(active)
         const { state } = active.session
         // Not known what still moves on the sim.
         if (!active.control.tick()) {

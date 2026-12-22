@@ -105,10 +105,10 @@ describe('every route', () => {
   test('refuses a session token outside agent-device’s routes', async () => {
     const secret = `torq_sim_${'s'.repeat(43)}`
     const db = openDatabase(gate.dataDir)
-    db.query("INSERT INTO tokens (name, kind, hash, session, created_at) VALUES ('s', 'session', ?, ?, 0)").run(
-      Buffer.from(hashOf(new TextEncoder().encode(secret)), 'hex'),
-      id,
-    )
+    db.query(
+      `INSERT INTO tokens (name, kind, hash, session, parent, created_at)
+       VALUES ('s', 'session', ?, ?, (SELECT id FROM tokens WHERE kind = 'person' LIMIT 1), 0)`,
+    ).run(Buffer.from(hashOf(new TextEncoder().encode(secret)), 'hex'), id)
     db.close()
     for (const [method, path] of routes())
       if (path !== '/v1/health') expect(await status(path, secret, method)).toBe(403)

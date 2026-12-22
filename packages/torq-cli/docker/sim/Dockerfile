@@ -5,6 +5,13 @@
 # The exact Bun that CI tests, by digest, as packages/torq-server/Dockerfile. Bump them together.
 FROM oven/bun:1.4.5-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643 AS bun
 
+# agent-device, at the version the gate's list of commands was made against, with the Node it needs. None of its
+# install scripts runs.
+FROM node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS agent
+WORKDIR /opt/agent-device
+COPY docker/sim/agent-device/package.json docker/sim/agent-device/package-lock.json ./
+RUN npm ci --ignore-scripts --omit=dev --no-audit --no-fund
+
 # Ubuntu 24.04.
 FROM ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09
 # unzip is for the emulator's download, and the libraries are those the emulator needs that the base lacks. It loads
@@ -15,6 +22,11 @@ RUN apt-get update \
     libfontconfig1 libdrm2 \
   && rm -rf /var/lib/apt/lists/*
 COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
+COPY --from=agent /usr/local/bin/node /usr/local/bin/node
+# Node's licence goes where Node goes, and the image shows that Debian's build of it starts on this base.
+COPY --from=agent /usr/local/LICENSE /usr/local/share/doc/node/LICENSE
+RUN node --version
+COPY --from=agent /opt/agent-device /opt/agent-device
 
 # The emulator runs as `emu`, the slot as `box`, and the compose file runs the gate as 2000. A new volume takes its
 # owner from the folder here.
@@ -26,6 +38,7 @@ RUN useradd --uid 2001 --no-create-home --shell /usr/sbin/nologin emu \
 
 WORKDIR /app
 COPY dist/sim-host.js ./sim-host.js
+COPY THIRD_PARTY_NOTICES.md ./THIRD_PARTY_NOTICES.md
 COPY dist/scrcpy-server-v5.1 ./scrcpy-server-v5.1
 # The live page.
 COPY dist/sim-page/ ./sim-page/
