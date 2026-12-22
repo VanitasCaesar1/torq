@@ -136,6 +136,7 @@ describe('spawn sites that need native tools', () => {
     'commands/pin.ts',
     'commands/console.ts',
     'commands/deploy.ts',
+    'commands/open-link.ts',
     'bundle/hermes.ts',
     'git.ts',
     'ship/numbers.ts',

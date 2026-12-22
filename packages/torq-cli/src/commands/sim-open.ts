@@ -46,7 +46,7 @@ async function show(ctx: Context, { root, name, host, client, id, print }: Shown
     ctx.err(`The link ${works}`)
     return
   }
-  await deps.open(link).catch(() => ctx.err(`No browser could be opened. Open the link yourself. It ${works}`))
+  await deps.open(link, root).catch(() => ctx.err(`No browser could be opened. Open the link yourself. It ${works}`))
 }
 
 /** `torq sim open <session>`, or `--host <name>` for a new session without a check. */

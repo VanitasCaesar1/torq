@@ -1027,6 +1027,11 @@ As in simulators.md, with these additions:
     none of the agent's sessions.
 *   `torq sim stop --force` ends a session while a person drives. It needs a `person` token.
 *   `torq sim-host token <host> --list` lists the tokens' names, kinds and expiry.
+*   A link that gives control is no argument of any process: every account on a machine can read those, and the first to
+    use the link has it. On macOS, `osascript` reads it from standard input. On Linux the browser gets a file of mode
+    0600, `.torq/sim/open-<random>.html`, which leads to the link, as Jupyter does. The file is not in `/tmp`, which a
+    Firefox from Snap can not read, and is removed after 2 minutes, or by the next `open`. In WSL, on a Chromebook, under
+    VS Code on another machine and on Windows the browser may not see that file, so the link itself is the argument.
 *   Ctrl+C before a session is `open` ends it. After a `--keep` check has its result the command returns, and the
     session goes on.
 *   The CLI finds a session by `vps/7f3k`, or by `7f3k` when the checkout knows one host.
@@ -1165,7 +1170,9 @@ evidence has no video until pull request 9 adds the recorder.
     *   `host-check.test.ts`: a whole check against a slot with a simulated sim, and an order without an update.
     *   `host-tunnel.test.ts`, with a stand-in for `ssh`: one for each host, started again on the same port, ended
         with the last session, cleaned up after a kill.
-    *   `proxy.test.ts`: `127.0.0.1` past a proxy.
+    *   `open-link.test.ts`, `proxy.test.ts`: a link that no
+        process has as an argument, and `127.0.0.1` past a proxy.
+    *   `out-secret.test.ts`: only the commands on its list print a token.
 14. **`scripts/sim-host-proof.ts`** (Create), **`.github/workflows/ci.yml`** (Modify). On a KVM machine: the compose
     folder starts, a check with `--keep` gives its result, a second one right after it replaces it and gives its own,
     S8's list of addresses is out of reach for the app and for `box`, `box` can't look up a name, no process of root
