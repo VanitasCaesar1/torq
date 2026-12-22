@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { sha256Hex } from 'torq-protocol'
 import { realCliDeps } from '../src/cli'
 import { checkFileName, evidenceFileName, follow, HostClient } from '../src/sim/host/client'
-import { readHosts, saveHost } from '../src/sim/host/hosts'
+import { readHosts, remoteArgs, saveHost } from '../src/sim/host/hosts'
 import { LIMITS, parseStartOrder, type Mark, type Session, type StartOrder } from '../src/sim/host/protocol'
 import type { SimResult } from '../src/sim/types'
 import { PACKAGE, project, TOKEN, torq, world, type World, forwards, keeperAt } from './host-cli-helpers'
@@ -981,17 +981,32 @@ describe('torq sim-host', () => {
       token: TOKEN,
       tokenName: 'me@my laptop',
     })
-    expect(on.ssh[0]?.slice(0, 3)).toEqual(['ssh', '--', 'me@vps.example.com'])
+    expect(on.ssh[0]?.slice(-3, -1)).toEqual(['--', 'me@vps.example.com'])
     // What a person typed is one word for the shell on the server.
-    expect(on.ssh[0]?.[3]).toBe(
+    expect(on.ssh[0]?.at(-1)).toBe(
       `cd -- 'it'\\''s here' && docker compose exec -T gate torq-sim token '--kind' 'person' '--name' 'me@my-laptop-s'`,
     )
-    const write = on.ssh.at(-1)?.[3] as string
+    const write = on.ssh.at(-1)?.at(-1) as string
     expect(write).toContain(`printf 'SIM_BLOCK=%s\\n' '168.63.129.16,203.0.113.7' >> .env.new`)
     expect(write).toContain('docker compose up -d')
     expect(ran.out + ran.err).not.toContain(TOKEN)
     expect(readFileSync(join(root, '.gitignore'), 'utf8')).toContain('.torq/')
     expect((await Bun.file(join(root, '.torq/sim/hosts.json')).stat()).mode & 0o777).toBe(0o600)
+  })
+
+  test.skipIf(Bun.which('ssh') === null)('the real ssh takes the command, whatever the config says', async () => {
+    const root = await makeRnApp({})
+    const config = join(root, 'config')
+    const lines = ['HostName 127.0.0.1', 'Port 1', 'RemoteCommand tmux', 'RequestTTY force', 'LocalForward 5432 x:1']
+    writeFileSync(config, ['Host vps', ...lines, 'ExitOnForwardFailure yes', 'ForkAfterAuthentication yes'].join('\n'))
+    const [, ...args] = remoteArgs('vps', 'true')
+    const { stderr } = Bun.spawnSync(['ssh', '-F', config, ...args])
+    // It got as far as the connection, where nothing listens.
+    expect(stderr.toString()).toContain('port 1: Connection refused')
+    const said = Bun.spawnSync(['ssh', '-G', '-F', config, ...args]).stdout.toString()
+    expect(said).toContain('requesttty false')
+    expect(said).toContain('forkafterauthentication no')
+    expect(said).not.toContain('localforward')
   })
 
   test.each([
@@ -1049,7 +1064,7 @@ describe('torq sim-host', () => {
     const root = await makeRnApp({})
     const on = world(blocked('"1.2.3.4" # my server'))
     await torq(root, ['sim-host', 'add', 'vps', 'me@vps'], on)
-    expect(on.ssh.at(-1)?.[3]).toContain(`'1.2.3.4,203.0.113.7' >> .env.new`)
+    expect(on.ssh.at(-1)?.at(-1)).toContain(`'1.2.3.4,203.0.113.7' >> .env.new`)
   })
 
   test('add leaves a SIM_BLOCK that holds no address, and names the entry', async () => {
@@ -1155,7 +1170,7 @@ describe('torq sim-host', () => {
     expect(ran.err).toContain('agent-1')
     expect(ran.err).toContain('2027-03-22')
     expect(ran.err).not.toContain(fresh)
-    expect(on.ssh[0]?.[3]).toContain("torq-sim token '--kind' 'agent' '--expires' '7'")
+    expect(on.ssh[0]?.at(-1)).toContain("torq-sim token '--kind' 'agent' '--expires' '7'")
   })
 
   test('token lists and revokes, and needs an SSH host', async () => {
@@ -1172,7 +1187,7 @@ describe('torq sim-host', () => {
     expect((await torq(root, ['sim-host', 'token', 'vps', '--revoke', 'agent-1'], gone)).out).toContain(
       'Revoked agent-1',
     )
-    expect(gone.ssh[0]?.[3]).toContain("token '--revoke' 'agent-1'")
+    expect(gone.ssh[0]?.at(-1)).toContain("token '--revoke' 'agent-1'")
     expect((await torq(root, ['sim-host', 'token', 'vps', '--list', '--agent'])).err).toContain('go alone')
     await saveHost(root, 'web', { url: 'https://sims.example.com', token: TOKEN, tokenName: null })
     expect((await torq(root, ['sim-host', 'token', 'web'])).err).toContain('over SSH')
