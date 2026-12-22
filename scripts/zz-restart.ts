@@ -313,18 +313,15 @@ type Trick =
   | 'kiosk'
   | 'kiosk-old'
 const PHASES: Trick[][] = [
-  [
-    'plain',
-    'twice',
-    'webview',
-    'turn',
-    'home',
-    'plain-old',
-    'pinned',
-    ...(LEVEL >= 29 ? (['over-lock', 'over-lock-old'] as const) : []),
-  ],
+  ['plain', 'twice', 'webview', 'turn', 'home', 'plain-old', 'pinned'],
   ['kiosk', 'kiosk-old'],
+  // Last: what they leave of a lock screen would stand in front of the others.
+  LEVEL >= 29 ? ['over-lock', 'over-lock-old'] : [],
 ]
+const front = async (): Promise<string> =>
+  /mCurrentFocus=(.*)/.exec(await dev('dumpsys window windows; dumpsys window displays'))?.[1] ?? 'none'
+if (LEVEL >= 26) await dev('locksettings set-disabled true')
+await dev('svc power stayon true')
 const rows = new Map<string, { all: number; bad: number }>()
 const drawn = async (): Promise<boolean> => {
   for (let look = 0; look < 6; look++) {
@@ -344,11 +341,12 @@ for (const [phase, TRICKS] of PHASES.entries()) {
       (await dev(`dpm set-device-owner ${APP}/com.margelo.nitro.torq.reactnative.SpikeAdmin`)).slice(0, 200),
     )
   }
+  if (TRICKS.length === 0) continue
   const until = Date.now() + (phase === 0 ? MINUTES : 5) * 60_000
   for (let round = phase * 1000; Date.now() < until; round++) {
     const trick = TRICKS[round % TRICKS.length]!
     await dev(`am force-stop ${APP}`)
-    await dev('input keyevent HOME')
+    await dev(phase === 2 ? 'input keyevent HOME' : 'input keyevent WAKEUP; wm dismiss-keyguard; input keyevent HOME')
     await Bun.sleep(700)
     const files = `/data/data/${APP}/files`
     await dev(
@@ -399,7 +397,8 @@ for (const [phase, TRICKS] of PHASES.entries()) {
     }
     await Bun.sleep(trick === 'twice' ? delay + 7000 : 5000)
     const seen = await drawn()
-    await Bun.sleep(1500)
+    await Bun.sleep(3500)
+    const focus = await front()
     const log = await dev('logcat -d -v threadtime')
     const starts = log.split('\n').filter((line) => new RegExp(`Start proc \\d+:${APP}/`).test(line)).length
     const fatal = log
@@ -410,6 +409,7 @@ for (const [phase, TRICKS] of PHASES.entries()) {
       .filter((line) => /\* ?Hist .*TorqRestart/.test(line))
     const problems: string[] = []
     if (!seen) problems.push('not drawn')
+    if (!focus.includes(`${APP}.MainActivity`)) problems.push(`in front: ${focus}`)
     const state = trick === 'pinned' || kiosk ? await lockState() : ''
     if (kiosk && state !== 'LOCKED') problems.push(`the kiosk lock is ${state}`)
     if (trick === 'pinned' && !(log.includes('spike refused') && starts === 1))
