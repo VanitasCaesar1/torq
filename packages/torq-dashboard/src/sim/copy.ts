@@ -1,5 +1,5 @@
 // The live page's words, as in the design's mock-ups. Short and plain.
-import type { EndedBy, RefusedInput, Session, Settings } from '../../../torq-cli/src/sim/host/protocol'
+import type { DroppedInput, EndedBy, RefusedInput, Session, Settings } from '../../../torq-cli/src/sim/host/protocol'
 import type { SimResultName } from '../../../torq-cli/src/sim/types'
 
 export const HEADLINES: Record<SimResultName, string> = {
@@ -168,7 +168,9 @@ export const copy = {
     not_driving: 'Take over first.',
     stopping: 'The agent is still being stopped.',
     someone_drives: 'Someone else is driving.',
-  } satisfies Record<RefusedInput, string>,
+    too_much: 'That was too much at once. The sim got only the first part.',
+    lost: 'The sim did not get what you typed last. Type it again.',
+  } satisfies Record<RefusedInput | DroppedInput, string>,
   failed: 'The host did not answer. Try again.',
 
   ended: {
