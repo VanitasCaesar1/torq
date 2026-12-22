@@ -47,6 +47,7 @@ const result = await runCheck(
     bootMs: null,
     // As `torq sim check` has it: the sim is not Torq's, so the check puts everything back.
     borrowed: true,
+    keep: false,
     replaceApp: false,
   },
   { files: input.files, startServer: realStartServer, clock, log: (line) => console.error(line) },

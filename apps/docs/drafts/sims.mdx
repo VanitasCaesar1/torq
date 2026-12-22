@@ -10,6 +10,12 @@ description: "Try an update on a real build of your app, on an emulator or a pho
 `torq sim check` runs the update your checkout would publish on a real build of the app, and says whether it is healthy. It publishes nothing: your Torq server is not asked, and your signing keys are not read.
 
 ```sh
+TORQ_EXPERIMENTAL_SIM=1 torq sim check
+```
+
+On x86_64 Linux it starts [an emulator of its own](#an-emulator-of-your-own) and stops it at the end. Anywhere else, name an emulator that already runs, or a phone:
+
+```sh
 TORQ_EXPERIMENTAL_SIM=1 torq sim check --serial emulator-5554
 ```
 
@@ -34,8 +40,9 @@ A healthy result says that the update starts and passes its health window. It do
 
 | Option | What it does |
 | --- | --- |
-| `--serial <id>` | The emulator or phone, as `adb devices` lists it. |
+| `--serial <id>` | An emulator that already runs, or a phone, as `adb devices` lists it. Without it, Torq starts an emulator of its own. |
 | `--build <dir>` | A sim build you made earlier. The best one is from the commit your users have, because its built-in code is older than the update, as on their phones. Without it, Torq uses the one for your native code or makes it. |
+| `--keep` | Leaves the emulator running with the app on it, so you can look around. `torq sim stop local` ends it. GitHub Actions refuses it. |
 | `--out <dir>` | Where the result and the screenshots go. The default is `.torq/sim/runs/<id>/`. A folder that an earlier check filled is emptied first; one with files of your own that have the same names is refused. |
 | `--replace-app` | Goes on when the app is installed on that phone and is not a sim build. Its data there is deleted. |
 | `--no-assets` | As for `torq publish`, for NitroUI. |
@@ -101,3 +108,46 @@ It never reads your upload key.
 ### It is not for users
 
 A sim build trusts a throwaway key and asks your own machine for updates. `torq binaries register`, `torq submit upload` and `torq build` refuse one.
+
+## An emulator of your own
+
+On x86_64 Linux, Torq can download Google's Android emulator and run it for you. On macOS it does not start one: use an emulator that is already running, or a phone.
+
+```sh
+TORQ_EXPERIMENTAL_SIM=1 torq sim doctor
+TORQ_EXPERIMENTAL_SIM=1 torq sim setup
+```
+
+### What the machine needs
+
+`torq sim doctor` checks each of these, says how to fix what is missing, and exits 0 when a sim can run and 1 when not.
+
+- x86_64 Linux with `/dev/kvm`, which your user may read and write.
+- 4 CPUs and 8 GB of memory.
+- 12 GB of free disk before the emulator is installed, 8 GB after.
+- `unzip`. After `torq sim setup` the doctor also names any shared library the emulator needs and your system lacks, with the package to install.
+
+A virtual server without nested virtualization can't run a sim. Hetzner Cloud and Hostinger VPS plans are like this.
+
+### Setup
+
+`torq sim setup` runs the doctor first, and downloads nothing to a machine that can't run a sim. Then it shows Google's Android SDK licence and asks. In CI, where no one can answer, pass `--accept-android-licenses`.
+
+It downloads the emulator, platform-tools and one Android image (API 35) from Google into `~/.torq/sim/sdk/`, checking each against a hash fixed in this version of Torq. A second run downloads nothing.
+
+| Option | What it does |
+| --- | --- |
+| `--image google_apis` | The default: Android with Google Play services. 1.7 GB to download, 3.8 GB on disk. |
+| `--image plain` | Android without them. 0.8 GB to download, 1.8 GB on disk. |
+| `--accept-android-licenses` | Accepts Google's Android SDK licence without asking. |
+
+### Running emulators
+
+Each emulator Torq starts has no window or sound, a port of its own and an empty data folder. A run that is killed leaves its emulator behind; the next run stops it and removes its files.
+
+```sh
+TORQ_EXPERIMENTAL_SIM=1 torq sim list
+TORQ_EXPERIMENTAL_SIM=1 torq sim stop emulator-5554
+```
+
+`torq sim list` shows the emulators Torq runs on this machine. `torq sim stop <serial>` stops one, and `torq sim stop local` stops every one that `--keep` left.

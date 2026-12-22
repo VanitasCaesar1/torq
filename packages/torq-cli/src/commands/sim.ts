@@ -1,4 +1,4 @@
-// `torq sim` (docs/designs/simulators.md, "Commands"). Only with TORQ_EXPERIMENTAL_SIM=1.
+// `torq sim` (docs/designs/simulators.md, "Commands"), only with TORQ_EXPERIMENTAL_SIM=1.
 import { resolve } from 'node:path'
 import { stringOption, type ParsedCommand } from '../args'
 import type { BuildDeps } from '../bundle/build'
@@ -9,6 +9,8 @@ import { CliError } from '../errors'
 import { checkoutFrameworkId, makeSimBuild, SIM_ABIS, simBuildKey, type SimAbi, type SimBuildDeps } from '../sim/build'
 import type { ShipBuildDeps } from './build'
 import { runSimCheck, type SimCheckDeps } from './sim-check'
+import { simList, simStop } from './sim-list'
+import { simDoctor, simSetup } from './sim-setup'
 
 export interface SimDeps {
   build: BuildDeps
@@ -69,5 +71,9 @@ async function build(ctx: Context, parsed: ParsedCommand, deps: SimDeps): Promis
 export async function runSim(ctx: Context, parsed: ParsedCommand, deps: SimDeps): Promise<number> {
   if (parsed.subcommand === 'build') return build(ctx, parsed, deps)
   if (parsed.subcommand === 'check') return runSimCheck(ctx, parsed, { build: buildDeps(deps), check: deps.check })
-  throw new CliError('expected a subcommand. Usage: torq sim <build|check>')
+  if (parsed.subcommand === 'setup') return simSetup(ctx, parsed)
+  if (parsed.subcommand === 'doctor') return simDoctor(ctx)
+  if (parsed.subcommand === 'list') return simList(ctx)
+  if (parsed.subcommand === 'stop') return simStop(ctx, parsed)
+  throw new CliError('expected a subcommand. Usage: torq sim <build|check|setup|doctor|list|stop>')
 }
