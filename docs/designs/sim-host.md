@@ -262,8 +262,9 @@ emulator started. One whose wipe or firewall fails never connects, so it is `no_
     reason. One that has not been used waits for the gate to come back.
 3.  The next start wipes `/data/emu`, `/data/box` and `/data/share`, and exits unless all three are empty.
 
-**The machine** needs 4 CPUs and 10 GB of memory, of which the slot may use 6 and the gate 1; `doctor` says when it
-has less. A slot starts Android as soon as the gate has connected to it.
+**The machine** needs 4 CPUs, and should have 10 GB of memory, of which the slot may use 6 and the gate 1. With less,
+`doctor` warns that a sim may be slow or be ended for lack of memory, and exits 0. Below 5.5 GB it refuses: a check on a
+6.2 GB host took 4.7 to 4.8 GB in its slot, and the gate and the system need the rest. A slot starts Android as soon as the gate has connected to it.
 
 ## Access
 

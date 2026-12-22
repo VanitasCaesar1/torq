@@ -33,9 +33,16 @@ export async function simDoctor(ctx: Context, deps: SimSetupDeps = realDeps): Pr
   return ok ? 0 : 1
 }
 
-/** What the host needs ("A session"): 4 CPUs, 10 GB of memory, and 2 GB of free disk before it takes a session. */
+/** What the host needs ("A session"): 4 CPUs, memory, and 2 GB of free disk before it takes a session. */
 const HOST_CPUS = 4
+/** What it should have: the slot may use 6 GB and the gate 1 (compose.ts), and the system needs its own. */
 const HOST_MEMORY = 10e9
+/**
+ * What a sim really needs. The compose limits are ceilings, not what is taken. With 4096 MB for the emulator, checks on
+ * a host with 6.2 GB ran within a slot limit of 5 GB, the slot at 4.7 to 4.8 GB. The gate takes under 0.2 GB, and
+ * Docker and the system some hundred MB more.
+ */
+const HOST_MEMORY_FLOOR = 5.5e9
 const HOST_DISK = 2 * 1024 ** 3
 
 const gb = (bytes: number): string => `${(bytes / 1e9).toFixed(1)} GB`
@@ -60,7 +67,11 @@ function hostChecks(host: HostInfo): Check[] {
       `${host.cpus} CPUs`,
       `the host needs ${HOST_CPUS}. Docker refuses to start the sim with fewer`,
     ),
-    check(host.memoryBytes >= HOST_MEMORY, `${gb(host.memoryBytes)} of memory`, 'the host needs 10 GB'),
+    check(
+      host.memoryBytes >= HOST_MEMORY_FLOOR,
+      `${gb(host.memoryBytes)} of memory`,
+      `a sim needs ${gb(HOST_MEMORY_FLOOR)}`,
+    ),
     check(
       host.diskFreeBytes >= HOST_DISK,
       `${gb(host.diskFreeBytes)} of disk free`,
@@ -77,6 +88,10 @@ export async function hostDoctor(ctx: Context, name: string, deps: HostDeps): Pr
   const checks = hostChecks(info)
   ctx.out(`${name}: torq ${info.version}, emulator ${info.emulator}, ${info.origin ?? 'reached over SSH only'}`)
   for (const line of doctorLines(checks)) ctx.out(line)
+  if (info.memoryBytes >= HOST_MEMORY_FLOOR && info.memoryBytes < HOST_MEMORY)
+    ctx.out(
+      `Warning: this host has ${gb(info.memoryBytes)} of memory, under the ${HOST_MEMORY / 1e9} GB it should have. A sim may be slow, or be ended for lack of memory`,
+    )
   // What a slot that does not work said last.
   for (const slot of info.slots)
     if (slot.state === 'off') for (const line of slot.lines) ctx.out(`    ${slot.name}: ${line}`)
