@@ -4,7 +4,7 @@ on:
   push:
     branches: [spike/host-more]
 concurrency:
-  group: spike-host-more
+  group: spike-host-more-2
   cancel-in-progress: true
 permissions:
   contents: read

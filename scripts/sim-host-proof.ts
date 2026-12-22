@@ -985,7 +985,7 @@ try {
       return killed('K1', () => sh('kill the slot', ['sudo', 'kill', '-9', pid]))
     })
     await proves('K2', 'the emulator is killed during a check', async () =>
-      killed('K2', () => sh('kill the emulator', ['sudo', 'pkill', '-9', '-f', 'qemu-system'])),
+      killed('K2', () => sh('kill the emulator', ['sudo', 'pkill', '-9', '-f', '[q]emu-system'])),
     )
     await proves('R10', 'ten sessions in a row', async () => {
       const slot = await containerOf('sim-1')
