@@ -251,6 +251,16 @@ export async function stopEmulator(env: Env, id: string, deps: EmulatorDeps = re
 
 // ---- Starting -----------------------------------------------------------------------------------------------------
 
+/** The flags of Torq's emulator, on a machine and in a sim host's slot. */
+export function emulatorArgs({ port, dnsServer }: { port: number; dnsServer?: string }): string[] {
+  return [
+    ...['-avd', AVD_NAME, '-port', String(port)],
+    ...['-no-window', '-no-audio', '-no-boot-anim', '-no-snapshot', '-no-metrics'],
+    ...['-accel', 'on', '-gpu', 'software', '-memory', '4096', '-cores', '2'],
+    ...(dnsServer === undefined ? [] : ['-dns-server', dnsServer]),
+  ]
+}
+
 export interface StartOptions {
   env: Env
   /** The installed one when left out, and `google_apis` when both are. */
@@ -404,15 +414,11 @@ export async function startEmulator(options: StartOptions, deps: EmulatorDeps = 
     const logFile = join(dir, 'emulator.log')
     say(`Starting the emulator ${record.serial}`)
     const began = deps.now()
-    child = deps.spawn(
-      [
-        join(sdkDir(env), 'emulator', 'emulator'),
-        ...['-avd', AVD_NAME, '-port', String(record.port)],
-        ...['-no-window', '-no-audio', '-no-boot-anim', '-no-snapshot', '-no-metrics'],
-        ...['-accel', 'on', '-gpu', 'software', '-memory', '4096', '-cores', '2'],
-      ],
-      { env: childEnvironment, log: logFile, detached: keep },
-    )
+    child = deps.spawn([join(sdkDir(env), 'emulator', 'emulator'), ...emulatorArgs({ port: record.port })], {
+      env: childEnvironment,
+      log: logFile,
+      detached: keep,
+    })
     const started = await deps.processStart(child.pid)
     if (started !== null) {
       record.emulator = { pid: child.pid, start: started }

@@ -46,9 +46,9 @@ export function parseServerUrl(text: string): { origin: string; domain: string }
 }
 
 /** One Caddy site: the body every site of this server has. */
-const site = (address: string): string => `${address} {
+const site = (address: string, service: string): string => `${address} {
   encode zstd gzip
-  reverse_proxy torq:8787
+  reverse_proxy ${service}
   header Strict-Transport-Security "max-age=31536000"
 }
 `
@@ -56,10 +56,11 @@ const site = (address: string): string => `${address} {
 /**
  * The Caddyfile. Caddy gets the domain from `TORQ_DOMAIN`, the one value compose passes it from `.env`. A moved server
  * also serves its old console host (move-to-docker.md, MD7): with `consoleHost` there is a second site, whose name is
- * `TORQ_CONSOLE_DOMAIN`. Without one the output is the single site.
+ * `TORQ_CONSOLE_DOMAIN`. Without one the output is the single site. `service` is what Caddy sends requests on to.
  */
-export function caddyfile(consoleHost?: string): string {
-  return site('{$TORQ_DOMAIN}') + (consoleHost === undefined ? '' : `\n${site('{$TORQ_CONSOLE_DOMAIN}')}`)
+export function caddyfile(consoleHost?: string, service = 'torq:8787'): string {
+  const console = consoleHost === undefined ? '' : `\n${site('{$TORQ_CONSOLE_DOMAIN}', service)}`
+  return site('{$TORQ_DOMAIN}', service) + console
 }
 
 /**

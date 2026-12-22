@@ -1,0 +1,42 @@
+// The tape of a session: what happened, with times, one mark a line in `tape.jsonl` (docs/designs/sim-host.md, "The
+// tape"). A mark is written as it comes. What can be marked is limited where it comes from: the steps and the
+// screenshots of a check.
+import { appendFileSync, readFileSync } from 'node:fs'
+import type { Mark } from '../protocol'
+
+export interface Tape {
+  marks: Mark[]
+  add: (at: number, kind: Mark['kind'], text: string, tone?: Mark['tone']) => Mark
+}
+
+const TEXT_LENGTH = 300
+
+export function openTape(file: string): Tape {
+  const marks: Mark[] = []
+  return {
+    marks,
+    add(at, kind, text, tone = null) {
+      const mark: Mark = { n: marks.length + 1, at, kind, text: text.slice(0, TEXT_LENGTH), tone }
+      marks.push(mark)
+      appendFileSync(file, `${JSON.stringify(mark)}\n`, { mode: 0o600 })
+      return mark
+    },
+  }
+}
+
+/** The marks of a session that is not live any more. A line that was half written when the gate stopped is left out. */
+export function readTape(file: string): Mark[] {
+  let text: string
+  try {
+    text = readFileSync(file, 'utf8')
+  } catch {
+    return []
+  }
+  return text.split('\n').flatMap((line) => {
+    try {
+      return [JSON.parse(line) as Mark]
+    } catch {
+      return []
+    }
+  })
+}

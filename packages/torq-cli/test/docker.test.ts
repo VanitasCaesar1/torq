@@ -712,3 +712,11 @@ test("a Docker deploy keeps a console host that differs from the server's", asyn
   expect(await Bun.file(join(root, DOCKER_DIR, 'Caddyfile')).text()).toContain('{$TORQ_CONSOLE_DOMAIN}')
   expect((await readTorqConfig(root)).console).toBe('https://console.torq.example.com')
 })
+
+test("the Caddyfile of torq deploy is as it was, and a sim host's proxies to its gate", () => {
+  expect(caddyfile()).toBe(
+    '{$TORQ_DOMAIN} {\n  encode zstd gzip\n  reverse_proxy torq:8787\n  header Strict-Transport-Security "max-age=31536000"\n}\n',
+  )
+  expect(caddyfile(undefined, 'gate:7788')).toBe(caddyfile().replace('torq:8787', 'gate:7788'))
+  expect(caddyfile('old.example.com', 'gate:7788').match(/reverse_proxy gate:7788/g)).toHaveLength(2)
+})

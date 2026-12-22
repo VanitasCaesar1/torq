@@ -1,0 +1,264 @@
+---
+title: Sim host
+description: "Check an update on an Android emulator that runs on your own Linux server."
+---
+
+{/* Draft. `torq sim-host` and `torq sim check --host` are not released: they answer only with
+`TORQ_EXPERIMENTAL_SIM=1`. The image `ghcr.io/vanitascaesar1/torq-sim` is not published yet. Until it is, build it from
+a checkout on the server and tag it with the `TORQ_SIM_VERSION` of `.env`: `bun run build` in `packages/torq-cli`, then
+`docker build -f docker/sim/Dockerfile -t ghcr.io/vanitascaesar1/torq-sim:<version> .` in that folder. */}
+
+A sim host is a Linux server of yours that runs an Android emulator for you. You run [`torq sim check`](/docs/sims) on your own computer, and the update is tried on the server. It is for you when your computer can't run an emulator, such as a Mac or a small laptop, or when the agent that checks your updates runs on such a machine.
+
+You can't watch or drive the sim yet, and a check on a host takes no video. You get the result, the report and the screenshots.
+
+The sim build and the update are still made on your computer. So it needs what [`torq sim build`](/docs/sims#the-sim-build) needs, JDK 17 and the Android SDK, unless you pass a sim build with `--build`.
+
+The commands on this page need the switch:
+
+```sh
+export TORQ_EXPERIMENTAL_SIM=1
+```
+
+## What the server needs
+
+- x86_64 Linux with KVM, the Linux feature an emulator needs to run at a usable speed.
+- Docker with Docker Compose.
+- 4 CPUs and 10 GB of memory. Docker refuses to start the sim with fewer CPUs.
+- Disk for the Docker image, the emulator (1.7 GB to download, 3.8 GB on disk), the sim's data and the evidence of checks, which may take 10 GB. With less than 2 GB free, the host starts no check.
+- SSH access for you, as a user that may run `docker`.
+
+Many cheap virtual servers have no KVM. Hetzner Cloud and Hostinger VPS plans are like this. Look on the server before you go on:
+
+```sh
+ls /dev/kvm
+```
+
+If it says there is no such file, the server can't run a sim.
+
+Give the host a machine of its own, not the one that runs your Torq server or your database. It runs your app on an emulator, and an app, or a library in it, that broke out of the emulator should find nothing there. A host is for one team. Don't check strangers' code on it.
+
+## Set it up
+
+### 1. Write the folder
+
+In your app:
+
+```sh
+torq sim-host init
+```
+
+It writes `compose.yaml` and `.env` to `.torq/sim-host/`, and prints the next commands. `.env` holds secrets, so keep it private. To reach the host at an address of its own, pass [`--domain` or `--origin`](#reach-the-host) here.
+
+| Option | What it does |
+| --- | --- |
+| `--domain <name>` | Adds Caddy, which serves the host over HTTPS at this name. |
+| `--origin <url>` | The `https` address of a proxy the server already has. |
+| `--out <dir>` | Where the folder goes. The default is `.torq/sim-host`. |
+
+### 2. Copy it to the server
+
+```sh
+ssh user@server 'mkdir -p torq-sim' && scp .torq/sim-host/compose.yaml .torq/sim-host/.env user@server:torq-sim/
+```
+
+With `--domain`, copy `.torq/sim-host/Caddyfile` too.
+
+### 3. Download the emulator
+
+```sh
+ssh -t user@server 'cd torq-sim && docker compose run --rm sdk'
+```
+
+It shows Google's Android SDK licence and asks. Then it downloads the emulator, platform-tools and Android with Google Play services from Google into a Docker volume. A second run downloads nothing.
+
+Where no one can answer, such as in a script, accept the licence in the command. The word `sdk` is there twice: the first is the service, the second is what it runs.
+
+```sh
+ssh user@server 'cd torq-sim && docker compose run --rm -T sdk sdk --accept-android-licenses'
+```
+
+### 4. Start it and save it
+
+```sh
+ssh user@server 'cd torq-sim && docker compose up -d'
+torq sim-host add vps user@server
+torq sim doctor --host vps
+```
+
+`add` saves the host under the name `vps` in `.torq/sim/hosts.json`, with a token it makes on the server. It also adds the address it connected to to `SIM_BLOCK` in the server's `.env` and starts the host again, so apps on the sim [can't reach the server](#the-walls). If your folder on the server is not `torq-sim`, pass `--dir <folder>`.
+
+`doctor --host` says whether the host can run a sim, and exits 0 when it can and 1 when not. Right after a start the sim may still be `booting`. A check waits for it.
+
+`torq sim-host list` shows the hosts this checkout knows. `torq sim-host remove vps` forgets one.
+
+## Reach the host
+
+### Over SSH
+
+This is the default. The host listens on `127.0.0.1:7788` on the server only, so it has no open port. Each command opens an SSH tunnel with your own `ssh` and its configuration, and closes it at the end. Whatever `ssh` asks, such as a passphrase, it asks on your terminal. An agent needs a key it can use without being asked.
+
+### With a domain
+
+```sh
+torq sim-host init --domain sims.example.com
+```
+
+Point the name at the server first, and open ports 80 and 443. Caddy gets the certificate. If the name has no address yet when you run `init`, run it again once it has, before you copy the folder, so the address goes into `SIM_BLOCK`.
+
+### Behind your own proxy
+
+```sh
+torq sim-host init --origin https://sims.example.com
+```
+
+Point your proxy on the server at `127.0.0.1:7788`. It has to:
+
+- keep the `Host` header, because the host refuses a name it does not know,
+- pass WebSocket connections,
+- take request bodies of up to 500 MB, the largest app a host accepts.
+
+### Save an HTTPS host
+
+```sh
+torq sim-host add web https://sims.example.com
+```
+
+It asks for a token at a hidden prompt, or reads `TORQ_SIM_TOKEN`. [Make one](#tokens) through a host you added over SSH.
+
+## Check an update
+
+```sh
+torq sim check --host vps
+```
+
+It builds the sim build and the update as [`torq sim check`](/docs/sims) does, uploads what the host does not have yet, and prints what happens there. The results, the exit codes and the [extra tries](/docs/sims#extra-tries) are the same. The evidence is downloaded to `.torq/sim/runs/<id>/`, or to `--out`: `result.json`, `report.html`, `summary.md`, `shots/` and the app's log.
+
+The host gets the sim build (your app, as an APK), the update's JavaScript and assets, their signatures, and the commit and its subject line. The update is signed on your computer with the sim build's throwaway key, and neither that private key nor your signing keys leave your computer.
+
+| Option | What it does with `--host` |
+| --- | --- |
+| `--keep` | Leaves the sim open with the app on it after the result. You can't look at it yet. `torq sim stop vps/<id>` ends it. Over SSH, a small tunnel process stays until then. |
+| `--wait <minutes>` | When the sim is taken, asks again every 10 seconds for this long. |
+
+`--serial`, `--then` and `--replace-app` do not work with `--host`, and `--host` does not work in GitHub Actions. There, [run the check on the runner](/docs/sims#an-emulator-of-your-own).
+
+Ctrl+C before the result ends the check on the host.
+
+### When the sim is taken
+
+A host runs one sim. While another check has it, yours stops and says until when at the latest. Pass `--wait` to wait for it.
+
+Your own earlier session does not block you. If you left it open with `--keep`, the next check with the same token ends it and takes the sim. Its evidence stays.
+
+## Sessions and their files
+
+Each check on a host is a session, named `<host>/<id>`, for example `vps/7f3k`. When your checkout knows one host, the `<id>` is enough.
+
+```sh
+torq sim list
+torq sim files vps/7f3k
+torq sim stop vps/7f3k
+```
+
+- `torq sim list` shows the sessions that have not ended on each host, and the tunnels that stay open.
+- `torq sim files` downloads a session's evidence again, to `.torq/sim/runs/<host>-<id>/`, or to `--out <dir>`, where it replaces no file.
+- `torq sim stop` ends a session. With `--delete`, it also deletes the evidence on the host.
+
+A session that was kept open ends after 30 minutes without use, and every session ends 2 hours after it got the sim. The host keeps evidence for 7 days, and deletes the oldest sooner when all of it passes 10 GB.
+
+## Tokens
+
+A token is the only thing that lets someone use the host.
+
+```sh
+torq sim-host token vps
+torq sim-host token vps --agent
+```
+
+A new token is printed once. Give it to the other machine as `TORQ_SIM_TOKEN`, or paste it at the prompt of `torq sim-host add <name> <https url>`. These commands work over SSH, on a host you added with its SSH target.
+
+| Kind | What it may do |
+| --- | --- |
+| person | Everything, on every session. `torq sim-host add vps user@server` makes one. |
+| agent (`--agent`) | Start checks, and see, download and end its own sessions. It can't delete evidence. |
+
+Give an agent its own `agent` token. An agent that works in your checkout uses your `person` token.
+
+A token works for 90 days, or for as many as `--expires <days>` says.
+
+```sh
+torq sim-host token vps --list
+torq sim-host token vps --revoke agent-1
+```
+
+`--list` shows names, kinds and expiry. `--revoke` ends a token and its sessions. `torq sim-host remove` only forgets a host in your checkout: the token still works until you revoke it.
+
+## Settings
+
+The host reads these from `.env` in its folder on the server. After a change, run `docker compose up -d` there.
+
+| Setting | Default | What it is |
+| --- | --- | --- |
+| `SIM_IDLE_MINUTES` | 30 | An open session that nobody uses ends after this. |
+| `SIM_MAX_MINUTES` | 120 | Every session ends this long after it got the sim. |
+| `SIM_KEEP_DAYS` | 7 | How long evidence is kept. |
+| `SIM_KEEP_GB` | 10 | How much disk evidence may take. |
+| `SIM_BLOCK` | the server's address, once added | More IPv4 addresses or ranges the app can't reach, with commas between them. |
+| `SIM_DNS` | `1.1.1.1` | The DNS server of the sim. |
+| `SIM_ORIGIN`, `SIM_DOMAIN` | from `init` | The host's `https` address. |
+| `SIM_NAME` | `vps` | The host's name in results. |
+
+`init` also writes `TORQ_SIM_VERSION`, the image to run, and `SIM_SECRET_1`, which the two containers share.
+
+## The walls
+
+Two containers do the work. The gate is all that you and your agents talk to. The other one runs the emulator and can't open a connection to the gate. No Docker socket is mounted, neither is privileged, and the host holds none of your Torq or store credentials. The sim is wiped between sessions.
+
+The app on the sim reaches the public internet, over IPv4. It can't reach private networks, the gate, the addresses cloud providers use for machine details, or anything in `SIM_BLOCK`.
+
+What this is not:
+
+- **The server's public address is open to the app until `SIM_BLOCK` names it.** `torq sim-host add` over SSH and `init --domain` add it. If the server has more public addresses, or your cloud has internal services on public ones, such as `168.63.129.16` on Azure, add them yourself. The same goes if you reach the server over a VPN, because `add` then sees only the VPN's address.
+- **The app can use your internet connection.** It can send data anywhere public, as it could on a phone.
+- **It is not a fence for hostile code.** Code that broke out of the emulator could interfere with the next check in that container. Keep the host for your own team's apps.
+
+## Update the host
+
+Update `torq-cli`, then fetch the server's `.env`, so `init` keeps what was changed there:
+
+```sh
+scp user@server:torq-sim/.env .torq/sim-host/.env
+torq sim-host init
+scp .torq/sim-host/compose.yaml .torq/sim-host/.env user@server:torq-sim/
+ssh -t user@server 'cd torq-sim && docker compose run --rm sdk && docker compose up -d'
+```
+
+With `--domain`, copy `Caddyfile` too. `sdk` downloads only what this version changed. Sessions that are running end.
+
+When the CLI and the host are too far apart to talk, the command says which of the two to update.
+
+## When it does not work
+
+Start with `torq sim doctor --host vps`. For a sim that is `off` it also prints the last lines it logged.
+
+| It says | What to do |
+| --- | --- |
+| `off (no_sdk)` | The emulator is not downloaded. On the server, in the host's folder: `docker compose run --rm sdk`. |
+| `off (no_answer)` | The sim's container does not answer. Look at `docker compose logs sim-1`. Check that `ls /dev/kvm` finds it. |
+| `off (broken)` | The sim ended four times while it started. Look at `docker compose logs sim-1`. |
+| Fewer than 4 CPUs, or too little memory | Use a larger server. |
+| Too little disk free | Free some, or lower `SIM_KEEP_GB`. |
+| `SIM_BLOCK` holds no public address | Add the server's public address to `.env` and run `docker compose up -d`. |
+
+If `doctor` can't reach the host at all, check that `ssh user@server` works and that `docker compose up -d` ran there. `torq sim-host add` needs the right `--dir` when the folder is not `torq-sim`.
+
+## Remove it
+
+On the server, in the host's folder:
+
+```sh
+docker compose down -v --rmi all
+```
+
+This deletes the containers, the images and the volumes: tokens, evidence and the emulator. Then delete the folder. On your computer, run `torq sim-host remove vps` and delete `.torq/sim-host/`.

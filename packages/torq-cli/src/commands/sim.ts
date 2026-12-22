@@ -9,14 +9,16 @@ import { CliError } from '../errors'
 import { checkoutFrameworkId, makeSimBuild, SIM_ABIS, simBuildKey, type SimAbi, type SimBuildDeps } from '../sim/build'
 import type { ShipBuildDeps } from './build'
 import { runSimCheck, type SimCheckDeps } from './sim-check'
+import { simFiles, type HostDeps } from './sim-host'
 import { simList, simStop } from './sim-list'
-import { simDoctor, simSetup } from './sim-setup'
+import { hostDoctor, simDoctor, simSetup } from './sim-setup'
 
 export interface SimDeps {
   build: BuildDeps
   rnBuild: RnBuildDeps
   ship: ShipBuildDeps
   check: SimCheckDeps
+  host: HostDeps
 }
 
 function abiOption(value: string | undefined): SimAbi {
@@ -70,10 +72,17 @@ async function build(ctx: Context, parsed: ParsedCommand, deps: SimDeps): Promis
 
 export async function runSim(ctx: Context, parsed: ParsedCommand, deps: SimDeps): Promise<number> {
   if (parsed.subcommand === 'build') return build(ctx, parsed, deps)
-  if (parsed.subcommand === 'check') return runSimCheck(ctx, parsed, { build: buildDeps(deps), check: deps.check })
+  if (parsed.subcommand === 'check') {
+    const { check, host } = deps
+    return runSimCheck(ctx, parsed, { build: buildDeps(deps), check, host })
+  }
   if (parsed.subcommand === 'setup') return simSetup(ctx, parsed)
-  if (parsed.subcommand === 'doctor') return simDoctor(ctx)
-  if (parsed.subcommand === 'list') return simList(ctx)
-  if (parsed.subcommand === 'stop') return simStop(ctx, parsed)
-  throw new CliError('expected a subcommand. Usage: torq sim <build|check|setup|doctor|list|stop>')
+  if (parsed.subcommand === 'doctor') {
+    const host = stringOption(parsed.values.host)
+    return host === undefined ? simDoctor(ctx) : hostDoctor(ctx, host, deps.host)
+  }
+  if (parsed.subcommand === 'list') return simList(ctx, undefined, deps.host)
+  if (parsed.subcommand === 'stop') return simStop(ctx, parsed, undefined, deps.host)
+  if (parsed.subcommand === 'files') return simFiles(ctx, parsed, deps.host)
+  throw new CliError('expected a subcommand. Usage: torq sim <build|check|setup|doctor|list|stop|files>')
 }

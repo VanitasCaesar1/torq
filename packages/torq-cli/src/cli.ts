@@ -30,6 +30,7 @@ import { runReleases } from './commands/releases'
 import { runRollback } from './commands/rollback'
 import { runRollout } from './commands/rollout'
 import { runSim } from './commands/sim'
+import { realHostDeps, runSimHost, type HostDeps } from './commands/sim-host'
 import { realSimCheckDeps, type SimCheckDeps } from './commands/sim-check'
 import { runSourceMap } from './commands/source-map'
 import { runSubmit } from './commands/submit'
@@ -40,6 +41,7 @@ import { realNumberDeps, type NumberDeps } from './ship/numbers'
 import { realSleep } from './ship/stores/play'
 import { printable } from './printable'
 import { createMasker } from './ship/redact'
+import { KEEPER_COMMAND, runKeeper } from './sim/host/tunnel'
 import { CliError } from './errors'
 
 declare const __TORQ_CLI_VERSION__: string | undefined
@@ -66,6 +68,8 @@ export interface CliDeps {
   shipDoctor: ShipDoctorDeps
   /** What `torq sim check` uses outside the project: adb, the local server and the clock. */
   simCheck: SimCheckDeps
+  /** What the sim host commands reach: `ssh`, the tunnel and a person's Ctrl+C. */
+  simHost: HostDeps
 }
 
 export const realCliDeps: CliDeps = {
@@ -81,6 +85,7 @@ export const realCliDeps: CliDeps = {
   ship: realShipBuildDeps,
   shipDoctor: realShipDoctorDeps,
   simCheck: realSimCheckDeps,
+  simHost: realHostDeps,
 }
 
 /** Runs one command. Returns the process exit code. */
@@ -95,10 +100,16 @@ export async function runCli(argv: string[], context: Context, deps: CliDeps = r
     err: (line) => context.err(printable(masker.mask(line), true)),
     registerSecret: masker.add,
     mask: masker.mask,
+    outSecret: (value) => context.out(printable(value, true)),
   }
   try {
     if (argv[0] === '--version' || argv[0] === '-v') {
       ctx.out(typeof __TORQ_CLI_VERSION__ === 'string' ? __TORQ_CLI_VERSION__ : 'dev')
+      return 0
+    }
+    // The process that holds a tunnel open. Torq starts it itself, so it is no command of the help.
+    if (argv[0] === KEEPER_COMMAND && argv[1] !== undefined) {
+      await runKeeper(argv[1], context.env)
       return 0
     }
     // Sims are built behind a switch until their last pull request (docs/designs/simulators.md, SD12).
@@ -188,7 +199,11 @@ export async function runCli(argv: string[], context: Context, deps: CliDeps = r
           rnBuild: deps.rnBuild,
           ship: deps.ship,
           check: deps.simCheck,
+          host: deps.simHost,
         })
+      case 'sim-host':
+        await runSimHost(ctx, parsed, deps.simHost)
+        break
       case 'announce':
         await runAnnounce(ctx, parsed)
         break

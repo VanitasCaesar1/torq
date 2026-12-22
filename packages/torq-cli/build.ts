@@ -31,6 +31,20 @@ if (!result.success) {
 
 await buildExpoConfigLoader('dist')
 
+// The program of a sim host's image (docker/sim). The npm package's `files` leaves it out.
+const host = await Bun.build({
+  entrypoints: ['src/sim/host/main.ts'],
+  outdir: 'dist',
+  naming: 'sim-host.js',
+  target: 'bun',
+  format: 'esm',
+  define: { __TORQ_CLI_VERSION__: JSON.stringify(pkg.version) },
+})
+if (!host.success) {
+  for (const log of host.logs) console.error(log)
+  process.exit(1)
+}
+
 // `torq notify workflows check` prints the path of this schema for editors.
 await cp('../torq-protocol/src/workflow.schema.json', 'dist/workflow.schema.json')
 
@@ -49,4 +63,6 @@ const bin = Bun.file('dist/bin.js')
 const text = await bin.text()
 if (!text.startsWith('#!')) await Bun.write('dist/bin.js', `#!/usr/bin/env bun\n${text}`)
 await Bun.$`chmod +x dist/bin.js`
-console.log('built dist/bin.js, dist/split-child.js, dist/pin-child.js, dist/ExpoConfigLoader.js, dist/server/')
+console.log(
+  'built dist/bin.js, dist/split-child.js, dist/pin-child.js, dist/ExpoConfigLoader.js, dist/sim-host.js, dist/server/',
+)

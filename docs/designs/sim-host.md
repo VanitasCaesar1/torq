@@ -199,7 +199,7 @@ The page shows the time left from 5 minutes before either limit. `endedBy` keeps
 
 | `endedBy` | When | A check without a result becomes |
 |---|---|---|
-| `finished` | The check has its result, without `--keep` | |
+| `finished` | The check has its result, without `--keep`. Also when its sim died after the result | |
 | `stopped` | A person or the agent ended it | `inconclusive`, `stopped` |
 | `idle`, `too_long` | A limit | `inconclusive`, `stopped` |
 | `revoked` | Its token was revoked. One that only expired lets its sessions run out | `inconclusive`, `stopped` |
@@ -489,11 +489,12 @@ The CLI signs the update before it uploads, so the sim build's private key stays
 checks the order against this shape, and that this same token stored every file it names, with these sizes. When the
 session's slot is `ready`, the gate copies the files over and passes the order on. Until then it sends nothing, so a
 start that fails to boot does not end the session. Limits: 500 MB for the APK, 100 MB for all files of one package, 2
-GB of stored files per token, and 24 hours since a file's last use.
+GB and 20,000 stored files per token, and 24 hours since a file's last use.
 
 Bun ends a request body at 128 MB and a quiet request after 10 seconds unless told otherwise. The gate sets
-`maxRequestBodySize` to 500 MB, and reads every other body with its own, smaller limit; it sets `idleTimeout` off for
-agent-device's requests, which can be long and quiet.
+`maxRequestBodySize` to 500 MB, and reads every other body with its own, smaller limit. It sets `idleTimeout` to 255
+seconds, so an upload that stalls on home Wi-Fi is not cut off, and sets it off for agent-device's requests, which can
+be long and quiet.
 
 ## Between gate and slot
 
@@ -729,11 +730,11 @@ used_at IS NULL`, so two browsers can't both get it. When the gate starts, sessi
 ### The image
 
 `docker/sim/Dockerfile` in `packages/torq-cli`: Ubuntu 24.04 by digest; Bun 1.4.5 copied from its official image by
-digest; Node 24 from its official image, for agent-device 0.22.8, installed from a lockfile; `nftables`, `util-linux`,
-and `unzip` for the emulator's download; the four libraries the emulator needs that the base lacks (`libx11-6`,
-`libxcb1`, `libbsd0`, `libmd0`); the CLI's `dist/sim-host.js`, the scrcpy server, the local Torq server's files and
-the page. No Google file is in it. Pull request 12 publishes it, with a check for that (simulators.md); until then it
-is built from the checkout.
+digest; Node 24 from its official image, for agent-device 0.22.8, installed from a lockfile (pull request 11);
+`nftables`, `util-linux`, and `unzip` for the emulator's download; the libraries the emulator needs that the base
+lacks, some of which it loads only once it draws; the CLI's `dist/sim-host.js`, the scrcpy server, the local Torq
+server's files and the page (pull request 10). No Google file is in it. Pull request 12 publishes it, with a check for
+that (simulators.md); until then it is built from the checkout, as `sim-host-proof.ts` does in CI.
 
 A new Docker volume takes its owner from the folder in the image. So the image has `/gate`, which belongs to the
 gate's user, and `/data/emu`, `/data/box` and `/data/share`, which belong to the slot's two.
@@ -796,8 +797,9 @@ networks: { out: {}, sim-1: {} }
 volumes: { gate: {}, sim-1-data: {}, sdk: {} }
 ```
 
-Every setting is named here, because compose uses `.env` only to fill in `${…}`.  A test fails when a setting in the
-docs is missing from this file.
+Every setting is named here, because compose uses `.env` only to fill in `${…}`. A test fails when a setting in the
+docs is missing from this file. Each service also keeps its Docker logs short, so they can't fill the disk. The folder
+on the server is `torq-sim`, unless `add` is told another with `--dir`.
 
 `--domain` adds the `caddy` service that `torq deploy` uses, with ports 80 and 443, on the network `out`, in front of
 `gate:7788`. Running `init` again keeps the secrets and any setting added by hand, as `torq deploy` does.
@@ -818,7 +820,8 @@ is missing; the docs name the minimum.
 
 `torq-sim slot` is the container's first process, so the container ends when it does. It waits for the gate, writes
 the file, and watches the emulator's process with `processStart` from `sim/emulator.ts`, which knows a dead process
-that nobody has collected: when that ends, it reports it and exits.
+that nobody has collected: when that ends, the slot exits, and its closed connection is what tells the gate. What the
+emulator printed is in `docker compose logs`.
 
 Both users are started with `setpriv`: no capabilities, an empty bounding set, `no-new-privileges`, no extra group for
 `box`, and only the group of `/dev/kvm` for `emu`.
@@ -1116,8 +1119,8 @@ slot answers `stop-agent` with `stopped` at once.
 
 ### Verification
 
-*   Unit tests in `bun run test`; the image is built in CI's `docker` job.
-*   `sim-host-proof.ts` in CI's `sim` job.
+*   Unit tests in `bun run test`.
+*   `sim-host-proof.ts` in CI's `sim-host` job, which builds the image and runs it on a runner with KVM.
 *   On Q2's machine, written into `PROVEN.md`: simulators.md's list for the host, S10 with a real connection from a
     phone and a computer.
 *   A security review of PRs 8, 9 and 11 by a reviewer who did not write them.

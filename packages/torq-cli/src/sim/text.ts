@@ -29,6 +29,7 @@ const INCONCLUSIVE: Record<string, string> = {
   device_refused: 'The app refused the update for a reason that points at the transfer or at Torq, not at the update.',
   install_failed: 'Android did not install the sim build.',
   sim_died: 'The sim stopped during the check.',
+  stopped: 'The session was ended before the update had a result.',
   unstable:
     'The update failed in one run and not in another, so there is no answer. A crash in your code or in a library that comes and goes does this. Run the check again.',
 }

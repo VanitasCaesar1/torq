@@ -21,6 +21,8 @@ TORQ_EXPERIMENTAL_SIM=1 torq sim check --serial emulator-5554
 
 It builds the update as `torq publish` does, installs a [sim build](#the-sim-build) on the emulator or phone, starts a Torq server on your own machine, and publishes the update there. Then it opens the app, up to four times, until the app says what became of the update. A check of a good update takes about a minute after the builds.
 
+If you have no machine or phone to run it on, use a [sim host](/docs/sim-host): a Linux server of yours that runs the emulator.
+
 ### Results
 
 | Result | What it means | Exit code |
@@ -42,6 +44,8 @@ A healthy result says that the update starts and passes its health window. It do
 | Option | What it does |
 | --- | --- |
 | `--serial <id>` | An emulator that already runs, or a phone, as `adb devices` lists it. Without it, Torq starts an emulator of its own. |
+| `--host <name>` | Runs the check on a [sim host](/docs/sim-host). Not with `--serial`, `--then` or `--replace-app`. |
+| `--wait <minutes>` | With `--host`: when the host's sim is taken, asks again for this long. |
 | `--build <dir>` | A sim build you made earlier. The best one is from the commit your users have, because its built-in code is older than the update, as on their phones. Without it, Torq uses the one for your native code or makes it. |
 | `--keep` | Leaves the emulator running with the app on it, so you can look around. `torq sim stop local` ends it. GitHub Actions refuses it. |
 | `--out <dir>` | Where the [evidence](#what-you-get) goes. The default is `.torq/sim/runs/<id>/`. A folder that an earlier check filled is emptied first; one with files of your own that have the same names is refused. |
@@ -217,4 +221,4 @@ TORQ_EXPERIMENTAL_SIM=1 torq sim list
 TORQ_EXPERIMENTAL_SIM=1 torq sim stop emulator-5554
 ```
 
-`torq sim list` shows the emulators Torq runs on this machine. `torq sim stop <serial>` stops one, and `torq sim stop local` stops every one that `--keep` left.
+`torq sim list` shows the emulators Torq runs on this machine, and the sessions on the [sim hosts](/docs/sim-host) your checkout knows. `torq sim stop <serial>` stops an emulator, `torq sim stop local` stops every one that `--keep` left, and `torq sim stop <host>/<id>` ends a session.
