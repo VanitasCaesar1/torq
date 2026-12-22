@@ -655,6 +655,12 @@ test('a refused press says why', async ({ page }) => {
   await expect(page.getByRole('status').filter({ hasText: 'Someone else is driving.' })).toBeVisible()
 })
 
+test('text that did not reach the sim is told', async ({ page }) => {
+  await drive(page)
+  await tell(page, { t: 'refused', what: 'text', why: 'too_much' })
+  await expect(page.getByRole('status').filter({ hasText: 'The sim got only the first part.' })).toBeVisible()
+})
+
 test('a watcher sees no Share and no Stop', async ({ page }) => {
   await open(page, 'wtch', 'The agent is driving')
   await details(page)

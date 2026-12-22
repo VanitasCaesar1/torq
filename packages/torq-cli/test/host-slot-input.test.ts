@@ -6,6 +6,7 @@ import { FakeAndroid } from './sim-android-fake'
 function made() {
   const android = new FakeAndroid()
   const log: string[] = []
+  const told: string[] = []
   let up = true
   const written: Uint8Array[] = []
   const write = (message: Uint8Array): void => {
@@ -15,12 +16,14 @@ function made() {
   const input = new SlotInput((): Target | null => (up ? { width: 100, height: 200, write } : null), {
     timers: android.timers,
     log: (line) => log.push(line),
+    dropped: (why) => told.push(why),
   })
   android.onAck = (sequence) => input.acked(sequence)
   const text = (value: string): void => input.apply({ t: 'text', text: value })
   const key = (value: 'enter' | 'backspace'): void => input.apply({ t: 'key', key: value })
   const touch = (phase: 'down' | 'move' | 'up', x = 0.5): void =>
     input.apply({ t: 'touch', phase, id: 0, x, y: 0.5 } satisfies Input)
+  const wheel = (dy: number): void => input.apply({ t: 'scroll', x: 0.5, y: 0.5, dx: 0, dy })
   /** A person types, one character every `ms`. */
   const types = (value: string, ms: number): void => {
     for (const letter of value) {
@@ -29,7 +32,7 @@ function made() {
     }
   }
   const stream = (is: boolean): void => void (up = is)
-  return { android, input, log, written, text, key, touch, types, stream }
+  return { android, input, log, told, written, text, key, touch, wheel, types, stream }
 }
 
 const SENTENCE = 'The quick brown fox jumps over the lazy dog, 0123456789 times. '
@@ -80,6 +83,24 @@ describe('text that goes by the clipboard', () => {
     text('ü')
     android.pass(10_000)
     expect(android.field).toBe('twenty characters!!!éü')
+  })
+
+  test('a paste behind many keys is not replaced before the app gets to it', () => {
+    const { android, text, key } = made()
+    text('a'.repeat(20))
+    android.pass(1400)
+    for (let n = 0; n < 20; n++) key('backspace')
+    text('é')
+    text('ü')
+    android.pass(10_000)
+    expect(android.field).toBe('éü')
+  })
+
+  test('a paste with new lines goes as one', () => {
+    const { android, text } = made()
+    text('one\ntwo')
+    android.pass(10_000)
+    expect(android.pasted).toEqual(['one\ntwo'])
   })
 
   test('goes on without an answer of the server, after a while', () => {
@@ -174,9 +195,35 @@ describe('what comes after text', () => {
   })
 })
 
+describe('the wheel while a paste is pending', () => {
+  test('is one step of the queue, and leaves room for what is typed after it', () => {
+    const { android, written, told, text, wheel } = made()
+    text('é')
+    for (let n = 0; n < 400; n++) wheel(1)
+    text('ü')
+    android.pass(10_000)
+    expect(android.field).toBe('éü')
+    expect(told).toEqual([])
+    // The two pastes, and one scroll as far as one goes: 16 steps down.
+    expect(written.map((message) => message[0])).toEqual([9, 3, 9])
+    const scroll = written[1] as Uint8Array
+    expect(new DataView(scroll.buffer).getInt16(15)).toBe(-0x8000)
+  })
+
+  test('keeps its place between texts', () => {
+    const { android, written, text, wheel } = made()
+    text('é')
+    wheel(1)
+    text('ü')
+    wheel(-2)
+    android.pass(10_000)
+    expect(written.map((message) => message[0])).toEqual([9, 3, 9, 3])
+  })
+})
+
 describe('what waits and is not sent', () => {
-  test('is dropped when control changes hands or the stream starts again, and said in the log', () => {
-    const { android, input, log, text, key } = made()
+  test('is dropped when control changes hands, and said in the log and to nobody else', () => {
+    const { android, input, log, told, text, key } = made()
     text('é')
     text('secret')
     key('enter')
@@ -185,6 +232,19 @@ describe('what waits and is not sent', () => {
     expect(android.field).toBe('é')
     expect(log).toEqual(['Input that waited behind a paste was not sent'])
     expect(log.join()).not.toContain('secret')
+    expect(told).toEqual([])
+  })
+
+  test('is dropped when the stream starts again, and the person who drives is told', () => {
+    const { android, input, told, text } = made()
+    text('é')
+    input.restarted()
+    expect(told).toEqual([])
+    text('ü')
+    input.restarted()
+    android.pass(10_000)
+    expect(android.field).toBe('é')
+    expect(told).toEqual(['lost'])
   })
 
   test('the next person’s paste still waits for the one that was sent', () => {
@@ -197,7 +257,7 @@ describe('what waits and is not sent', () => {
   })
 
   test('is dropped when there is no stream any more', () => {
-    const { android, log, text, stream } = made()
+    const { android, log, told, text, touch, stream } = made()
     text('é')
     text('ü')
     stream(false)
@@ -207,17 +267,29 @@ describe('what waits and is not sent', () => {
     android.pass(10_000)
     expect(android.field).toBe('éö')
     expect(log).toEqual(['Input that waited behind a paste was not sent'])
+    expect(told).toEqual(['lost'])
+    // Text that comes without a stream is told too, and a finger is not.
+    stream(false)
+    text('ä')
+    touch('down')
+    expect(told).toEqual(['lost', 'lost'])
   })
 
   test('past 20,000 characters nothing more is taken until the queue is empty, so no Enter sends half a text', () => {
-    const { android, log, text, key } = made()
+    const { android, log, told, text, key } = made()
     text('é')
-    for (let n = 0; n < 67; n++) text('a'.repeat(300))
+    for (let n = 0; n < 167; n++) text('a'.repeat(300))
     key('enter')
     text('b')
+    // At once, while the person still knows what they pasted, and once.
+    expect(told).toEqual(['too_much'])
     android.pass(60_000)
     expect(android.field).toBe(`é${'a'.repeat(19_800)}`)
     expect(log).toEqual(['Too much input waits behind a paste: what came after it was not sent'])
+    text('c')
+    android.pass(10_000)
+    expect(android.field.at(-1)).toBe('c')
+    expect(told.length).toBe(1)
   })
 
   test('nothing is sent once it is closed', () => {

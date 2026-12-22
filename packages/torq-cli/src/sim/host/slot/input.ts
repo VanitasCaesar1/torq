@@ -4,7 +4,7 @@
 // The sim's clipboard is one value, and an app reads it when it gets to the paste key, not when the value is set. So one
 // paste goes at a time, and what comes after it waits in one queue, which keeps the order of text, keys and new touches.
 import { ACTION, clipboardMessage, keyMessage, scrollMessage, textMessage, touchMessage } from '../../scrcpy/control'
-import type { Input, Key, SettingInput } from '../protocol'
+import type { DroppedInput, Input, Key, SettingInput } from '../protocol'
 
 /** The stream that takes input now, and the size of its pictures. */
 export interface Target {
@@ -15,8 +15,10 @@ export interface Target {
 
 /** A text up to this long is typed. Typing is slow, and Android drops input that waited 10 seconds. */
 const TYPED_AT_ONCE = 20
-/** What one typed character takes on a sim. */
+/** What one typed character or one key takes on a sim. */
 const TYPE_MS = 70
+/** Android drops what has waited longer. */
+const STALE_MS = 10_000
 /**
  * The server answers when it has set the clipboard and queued the paste key, not when the app has read the clipboard.
  * On a sim that draws in software, typing lost letters with one paste every 200 ms and none with one every 400 ms.
@@ -65,6 +67,10 @@ interface Spot {
   y: number
 }
 
+/** As far as one message scrolls. */
+const WHEEL_STEPS = 16
+const wheel = (steps: number): number => Math.max(-WHEEL_STEPS, Math.min(WHEEL_STEPS, steps))
+
 /** The last picture point is one before the size. */
 const place = ({ x, y }: Spot, { width, height }: Target) => ({
   x: Math.min(width - 1, Math.round(x * width)),
@@ -89,12 +95,13 @@ export class SlotInput {
   private readonly down = new Map<number, Spot>()
   private readonly timers: Timers
   private readonly log: (line: string) => void
+  private readonly dropped: (why: DroppedInput) => void
   /** Empty unless a paste is pending. */
   private queue: Waiting[] = []
   /** The paste that the app may not have read yet. */
   private paste: { sequence: bigint; cancel: () => void } | null = null
   private pastes = 0n
-  /** When the sim has typed all it was given. A paste key waits behind those keys. */
+  /** When the sim has typed all it was given, keys too. A paste key waits behind them. */
   private typedUntil = 0
   /** Something did not fit: nothing more is taken until the queue is empty, so no Enter follows half a text. */
   private full = false
@@ -103,14 +110,21 @@ export class SlotInput {
   /** `target` is null while no stream takes input. What comes then is dropped. */
   constructor(
     private readonly target: () => Target | null,
-    options: { timers?: Timers; log?: (line: string) => void } = {},
+    options: {
+      timers?: Timers
+      log?: (line: string) => void
+      /** Something of the person who still drives will not reach the sim. */
+      dropped?: (why: DroppedInput) => void
+    } = {},
   ) {
     this.timers = options.timers ?? realTimers
     this.log = options.log ?? (() => undefined)
+    this.dropped = options.dropped ?? (() => undefined)
   }
 
   apply(input: Waiting): void {
-    if (this.closed || this.target() === null) return
+    if (this.closed) return
+    if (this.target() === null) return void (input.t === 'text' && this.dropped('lost'))
     if (this.paste === null || this.onSim(input)) return this.send(input)
     this.wait(input)
   }
@@ -143,6 +157,12 @@ export class SlotInput {
     this.down.clear()
   }
 
+  /** The stream started again, for the same person: they are told when something of theirs is gone. */
+  restarted(): void {
+    this.tellLost()
+    this.lift()
+  }
+
   /** The session is over: nothing more is sent. */
   close(): void {
     this.closed = true
@@ -151,15 +171,31 @@ export class SlotInput {
     this.paste = null
   }
 
+  private tellLost(): void {
+    if (this.queue.some((one) => one.t === 'text')) this.dropped('lost')
+  }
+
   private wait(input: Waiting): void {
     const last = this.queue.at(-1)
     // Only the newest place of a finger that waits matters.
     if (input.t === 'touch' && input.phase === 'move' && last?.t === 'touch' && last.phase === 'move')
       if (last.id === input.id) return void this.queue.splice(-1, 1, input)
+    // A wheel turns many times a second, and would fill the queue.
+    if (input.t === 'scroll' && last?.t === 'scroll')
+      return void this.queue.splice(-1, 1, {
+        ...input,
+        dx: wheel(last.dx + input.dx),
+        dy: wheel(last.dy + input.dy),
+      })
     // The end of a touch is always taken, or its finger would stay down.
     if (!(input.t === 'touch' && input.phase === 'up')) {
       const chars = this.queue.reduce((sum, one) => sum + (one.t === 'text' ? one.text.length : 0), 0)
-      this.full ||= input.t === 'text' ? chars + input.text.length > QUEUE_CHARS : this.queue.length >= QUEUE_ENTRIES
+      const fits = input.t === 'text' ? chars + input.text.length <= QUEUE_CHARS : this.queue.length < QUEUE_ENTRIES
+      if (!fits && !this.full) {
+        this.full = true
+        this.log('Too much input waits behind a paste: what came after it was not sent')
+        this.dropped('too_much')
+      }
       if (this.full) return
     }
     if (input.t === 'text' && last?.t === 'text')
@@ -168,16 +204,21 @@ export class SlotInput {
   }
 
   private settle(sequence: bigint, ms: number): void {
-    const typing = Math.max(0, this.typedUntil - this.timers.now())
+    const typing = this.typing() - this.timers.now()
     this.paste = { sequence, cancel: this.timers.after(typing + ms, () => this.next()) }
+  }
+
+  /** When the sim has typed what it was given: now, when it has already. */
+  private typing(): number {
+    return Math.max(this.timers.now(), this.typedUntil)
   }
 
   /** Sends what waited, up to the next paste. */
   private next(): void {
     this.paste = null
-    if (this.full) this.log('Too much input waits behind a paste: what came after it was not sent')
     if (this.queue.length > 0 && this.target() === null) {
       this.log('Input that waited behind a paste was not sent')
+      this.tellLost()
       this.queue = []
     }
     while (this.paste === null && this.queue.length > 0) this.send(this.queue.shift() as Waiting)
@@ -203,6 +244,7 @@ export class SlotInput {
       case 'key':
         for (const action of [ACTION.down, ACTION.up])
           target.write(keyMessage({ action, keycode: KEYCODES[input.key], repeat: 0, metaState: 0 }))
+        this.typedUntil = Math.min(this.timers.now() + STALE_MS, this.typing() + TYPE_MS)
         return
       case 'text':
         return this.text(target, input.text)
@@ -211,7 +253,7 @@ export class SlotInput {
 
   private text(target: Target, text: string): void {
     const now = this.timers.now()
-    const until = Math.max(now, this.typedUntil) + text.length * TYPE_MS
+    const until = this.typing() + text.length * TYPE_MS
     // scrcpy leaves out what a keyboard can't type. Many short texts at once are too slow to type, like a long one.
     if (/^[\x20-\x7e]*$/.test(text) && text.length <= TYPED_AT_ONCE && until - now <= TYPED_AT_ONCE * TYPE_MS) {
       this.typedUntil = until

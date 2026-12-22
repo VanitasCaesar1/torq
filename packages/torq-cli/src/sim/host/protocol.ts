@@ -197,6 +197,8 @@ export type SettingInput = { [N in keyof Settings]: { t: 'setting'; name: N; val
 export type PageMessage = Input | { t: 'take' } | { t: 'give' }
 
 export type RefusedInput = 'not_open' | 'not_driving' | 'stopping' | 'someone_drives'
+/** `too_much`: more than may wait for the sim. `lost`: it was typed while the video started again. */
+export type DroppedInput = 'too_much' | 'lost'
 
 /** The body of `POST /v1/sessions/:id/links`, and of its answer. */
 export interface LinkOrder {
@@ -297,6 +299,8 @@ export type SlotMessage =
   | { t: 'touch'; x: number; y: number }
   /** Nothing that an agent started touches the sim any more. `turn` is the one of `stop-agent`. */
   | { t: 'stopped'; turn: number; daemonEnded: boolean }
+  /** Something the person who drives typed will not reach the sim. */
+  | { t: 'dropped'; why: DroppedInput }
   | { t: 'failed'; message: string }
 
 /** From the gate, as text on the slot's socket. */
@@ -333,7 +337,7 @@ export type LiveMessage =
   | { t: 'log'; lines: string[] }
   /** Where a tap landed, for the ring. */
   | { t: 'touch'; x: number; y: number; by: 'agent' | 'person' }
-  | { t: 'refused'; what: PageMessage['t']; why: RefusedInput }
+  | { t: 'refused'; what: PageMessage['t']; why: RefusedInput | DroppedInput }
   /** Goes with every ping, which a page cannot see: a page that hears nothing knows that its connection broke. */
   | { t: 'beat' }
 
@@ -616,6 +620,10 @@ const slotMessages: { [T in SlotMessage['t']]: Parser<Extract<SlotMessage, { t: 
     t: oneOf(['stopped'] as const),
     turn: whole(1, 1_000_000_000),
     daemonEnded: flag,
+  }),
+  dropped: object<Extract<SlotMessage, { t: 'dropped' }>>({
+    t: oneOf(['dropped'] as const),
+    why: oneOf(['too_much', 'lost'] as const),
   }),
   failed: object<Extract<SlotMessage, { t: 'failed' }>>({ t: oneOf(['failed'] as const), message: text(4000) }),
 }

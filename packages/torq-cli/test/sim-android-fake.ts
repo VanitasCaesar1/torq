@@ -68,8 +68,8 @@ export class FakeAndroid {
       if (sequence !== 0n && this.answers) this.timers.after(ACK_MS, () => this.onAck(sequence))
     } else if (message[0] === 0 && message[1] === 0) {
       const code = view.getUint32(2)
-      if (code === 66) this.input(1, () => void (this.field += '\n'))
-      if (code === 67) this.input(1, () => void (this.field = this.field.slice(0, -1)))
+      if (code === 66) this.input(TYPE_MS, () => void (this.field += '\n'))
+      if (code === 67) this.input(TYPE_MS, () => void (this.field = this.field.slice(0, -1)))
     } else if (message[0] === 2 && message[1] === 0) this.input(1, () => void (this.field += '[tap]'))
   }
 }

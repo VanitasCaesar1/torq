@@ -215,6 +215,36 @@ describe('control comes back', () => {
   })
 })
 
+test('a person who drives hears a beat every 5 seconds: their page takes 12 without a word as a lost connection', async () => {
+  await open()
+  const { page } = await driving()
+  const beats = (): number => of(page, 'beat').length
+  gate.advance(5000)
+  await until(() => beats() > 0)
+  const before = beats()
+  gate.advance(4000)
+  await settle()
+  expect(beats()).toBe(before)
+  gate.advance(1000)
+  await until(() => beats() === before + 1)
+})
+
+test('only the person who drives is told that text did not reach the sim', async () => {
+  await open()
+  const { page } = await driving()
+  const watcher = (await opened('w')).page
+  const other = (await opened()).page
+  slot.send({ t: 'dropped', why: 'too_much' })
+  await until(() => of(page, 'refused').length === 1)
+  expect(of(page, 'refused')).toEqual([{ t: 'refused', what: 'text', why: 'too_much' }])
+  say(page, { t: 'give' })
+  await until(() => control(page) === 'nobody')
+  // Of the one who has just handed back: the next one who drives did not type it.
+  slot.send({ t: 'dropped', why: 'lost' })
+  await settle()
+  for (const one of [page, watcher, other]) expect(of(one, 'refused').length).toBe(one === page ? 1 : 0)
+})
+
 test('a clock that is set back neither keeps control nor holds back what a finger does', async () => {
   await open()
   const { page } = await driving()
