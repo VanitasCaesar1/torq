@@ -617,6 +617,28 @@ test('the network going and coming is heard at once, and the age counts from the
   expect(await connections(page, 'agnt')).toBe(before + 1)
 })
 
+test('a driver whose connection goes silent is told within 13 seconds', async ({ page }) => {
+  await page.clock.install()
+  await open(page, 'agnt', 'The agent is driving')
+  await tell(page, { t: 'control', by: 'person', you: true, stopping: false })
+  await expect(heading(page, 'You are driving')).toBeVisible()
+  await page.request.get('/_test/silent')
+  await page.clock.runFor(10_000)
+  await expect(heading(page, 'You are driving')).toBeVisible()
+  await page.clock.runFor(4000)
+  await expect(heading(page, 'Connection lost')).toBeVisible()
+})
+
+test('a watcher whose connection goes silent is told within 36 seconds, and not before 30', async ({ page }) => {
+  await page.clock.install()
+  await open(page, 'agnt', 'The agent is driving')
+  await page.request.get('/_test/silent')
+  await page.clock.runFor(30_000)
+  await expect(heading(page, 'The agent is driving')).toBeVisible()
+  await page.clock.runFor(7000)
+  await expect(heading(page, 'Connection lost')).toBeVisible()
+})
+
 test('control that ended for idleness says so, on a phone too', async ({ page }) => {
   await drive(page)
   const text = 'The person did nothing for 2 minutes'

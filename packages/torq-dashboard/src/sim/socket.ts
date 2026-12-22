@@ -8,8 +8,15 @@ export const RETRY_MS = [0, 1000, 2000, 4000, 5000] as const
 /** A connection that says nothing for this long after it was asked for is given up. */
 export const ATTEMPT_MS = 10_000
 
-/** The gate says something every 20 seconds at least. Nothing in this long is a connection that broke silently. */
-export const SILENT_MS = 30_000
+/**
+ * Nothing for this long is a connection that broke silently. The gate sends a beat with every ping, which it looks at
+ * once a second: every 15 to 16 seconds to one who watches, and every 5 to 6 to the person who drives, whose control it
+ * gives away after 15. A still screen sends no pictures, so the beats are all there is to count on.
+ */
+export const SILENT_MS = 35_000
+export const DRIVER_SILENT_MS = 12_000
+/** A timer that came late, as in a hidden tab, lets the messages that waited behind it arrive first. */
+export const GRACE_MS = 500
 
 const FINAL: number[] = Object.values(CLOSE)
 
@@ -26,6 +33,8 @@ export interface LiveSocket {
   send: (message: PageMessage) => void
   /** Connects now, without waiting. One that has not said anything yet is replaced. */
   retry: () => void
+  /** Whether the gate says that this page drives, which it sends a beat more often. */
+  drives: (you: boolean) => void
   /** The connection broke without saying so, as when the network went. */
   drop: () => void
   stop: () => void
@@ -49,7 +58,7 @@ export function openSocket(options: {
   let cancel: (() => void) | null = null
   let stopped = false
   let talked = false
-  let heard = false
+  let driver = false
   let limit: (() => void) | null = null
 
   function settle(): void {
@@ -57,14 +66,18 @@ export function openSocket(options: {
     limit = null
   }
 
-  /** Looks every 30 seconds whether anything came since the last look. */
+  /** Waits for the next message, from now. */
   function listen(to: Socketish): void {
-    heard = false
-    limit = schedule(() => {
-      if (socket !== to) return
-      if (heard) listen(to)
-      else drop()
-    }, SILENT_MS)
+    settle()
+    limit = schedule(
+      () => {
+        if (socket !== to) return
+        limit = schedule(() => {
+          if (socket === to) drop()
+        }, GRACE_MS)
+      },
+      driver ? DRIVER_SILENT_MS : SILENT_MS,
+    )
   }
 
   function connect(): void {
@@ -75,6 +88,7 @@ export function openSocket(options: {
     const next = options.make()
     socket = next
     talked = false
+    driver = false
     limit = schedule(() => {
       if (socket === next && !talked) drop()
     }, ATTEMPT_MS)
@@ -83,12 +97,8 @@ export function openSocket(options: {
       if (socket !== next) return
       // Only a gate that talks to us has taken us back.
       tries = 0
-      heard = true
-      if (!talked) {
-        talked = true
-        settle()
-        listen(next)
-      }
+      talked = true
+      listen(next)
       if (typeof data === 'string') options.text(data)
       else options.binary(data as ArrayBuffer)
     }
@@ -127,6 +137,10 @@ export function openSocket(options: {
       socket = null
       old?.close()
       connect()
+    },
+    drives(you) {
+      driver = you
+      if (socket !== null && talked) listen(socket)
     },
     drop,
     stop() {
