@@ -46,6 +46,8 @@ export interface Owner {
   /** The process that started `ssh`. */
   torq: { pid: number; start: string }
   ssh: { pid: number; start: string }
+  /** Where these pids are (pid-space.ts). */
+  space: string
 }
 
 /** Says in the folder whose it is. In one step, so the folder is not removed in the midst of it. */
@@ -53,15 +55,16 @@ export const writeOwner = (folder: string, owner: Owner): void =>
   writeFileSync(join(folder, OWNER), JSON.stringify(owner), { mode: 0o600 })
 
 /** The folders of this account that say whose they are. In `/tmp` others can make one, and name any process in it. */
-export async function ownedFolders(base?: string): Promise<{ folder: string; owner: Owner }[]> {
+export async function ownedFolders(base?: string) {
   const at = folderBase(base)
-  const found: { folder: string; owner: Owner }[] = []
+  const found: { folder: string; owner: Owner; touched: number }[] = []
   for (const name of (await readdir(at).catch(() => [] as string[])).filter((one) => FOLDER.test(one))) {
     const folder = join(at, name)
     try {
       const made = await lstat(folder)
       if (!made.isDirectory() || made.uid !== process.getuid?.()) continue
-      found.push({ folder, owner: JSON.parse(await readFile(join(folder, OWNER), 'utf8')) as Owner })
+      const owner = JSON.parse(await readFile(join(folder, OWNER), 'utf8')) as Owner
+      found.push({ folder, owner, touched: made.mtimeMs })
     } catch {
       // It went meanwhile, or does not say.
     }
