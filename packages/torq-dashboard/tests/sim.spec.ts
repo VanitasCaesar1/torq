@@ -419,6 +419,10 @@ test('pasted, composed and long text reaches the sim, and so does a delete', asy
     element.dispatchEvent(new InputEvent('input', { isComposing: true, bubbles: true }))
     element.value = ' नमस्ते'
     element.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }))
+    // Safari sends the Enter that ends a composition after its end. It belongs to the input method, not to the sim.
+    element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 229, bubbles: true }))
+    element.value = ' two\nlines'
+    element.dispatchEvent(new InputEvent('input', { inputType: 'insertFromPaste', bubbles: true }))
     // A phone's keyboard names no key: the field is what changes.
     element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Unidentified', bubbles: true }))
     element.value = ''
@@ -426,7 +430,7 @@ test('pasted, composed and long text reaches the sim, and so does a delete', asy
   })
   await expect
     .poll(async () => (await received(page, 'drvr')).slice(1).map((m) => (m.text as string | undefined) ?? m.key))
-    .toEqual(['hello@example.com', 'a'.repeat(300), 'a'.repeat(100), 'नमस्ते', 'backspace'])
+    .toEqual(['hello@example.com', 'a'.repeat(300), 'a'.repeat(100), 'नमस्ते', 'two\nlines', 'backspace'])
 })
 
 test('a touch screen has a Keyboard button, and a tap on the sim raises no keyboard', async ({ page }) => {

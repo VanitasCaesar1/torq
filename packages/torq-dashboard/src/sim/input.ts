@@ -40,8 +40,12 @@ const KEYS: Record<string, Key> = {
 /** A character that is always in the typing field, so that a phone's keyboard has something to delete. */
 export const KEPT = ' '
 
-/** What the typing field holds after an edit, as messages: an empty field is a delete, a new line is Enter. */
-export function typed(value: string): Extract<Input, { t: 'key' | 'text' }>[] {
+/**
+ * What the typing field holds after an edit, as messages: an empty field is a delete, and a new line that was typed is
+ * Enter. In a text that was pasted it is part of the text, as when a phone pastes: an Enter for each line would send or
+ * submit what an app takes at Enter, line by line.
+ */
+export function typed(value: string, pasted = false): Extract<Input, { t: 'key' | 'text' }>[] {
   if (value === '') return [{ t: 'key', key: 'backspace' }]
   const added = value.startsWith(KEPT) ? value.slice(1) : value.endsWith(KEPT) ? value.slice(0, -1) : value
   const messages: Extract<Input, { t: 'key' | 'text' }>[] = []
@@ -52,7 +56,7 @@ export function typed(value: string): Extract<Input, { t: 'key' | 'text' }>[] {
   }
   // Letter by letter, so that no surrogate pair is cut in two.
   for (const letter of added.replace(/\r\n?/g, '\n')) {
-    if (letter === '\n') {
+    if (letter === '\n' && !pasted) {
       flush()
       messages.push({ t: 'key', key: 'enter' })
       continue
