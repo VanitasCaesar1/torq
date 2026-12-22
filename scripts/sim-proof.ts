@@ -191,7 +191,6 @@ const plan = (values.cases?.split(',') ?? mine.map((one) => one.id)).map((entry)
 // The CLI refuses `--keep` in GitHub Actions, where a user would lose the emulator with the job. This script stops it.
 const env: Record<string, string | undefined> = {
   ...process.env,
-  TORQ_EXPERIMENTAL_SIM: '1',
   GITHUB_ACTIONS: undefined,
 }
 let step = 0

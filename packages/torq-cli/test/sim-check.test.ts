@@ -155,7 +155,7 @@ async function check(
   const err: string[] = []
   const ctx: Context = {
     cwd: p.root,
-    env: { TORQ_EXPERIMENTAL_SIM: '1', PATH: '/usr/bin', HOME: work, ...own?.env },
+    env: { PATH: '/usr/bin', HOME: work, ...own?.env },
     out: (line) => out.push(line),
     err: (line) => err.push(line),
     // The developer's own server is never asked.
