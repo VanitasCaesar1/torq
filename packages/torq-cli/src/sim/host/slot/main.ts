@@ -33,7 +33,8 @@ import {
   type StartOrder,
 } from '../protocol'
 import { daemonStarter, SlotAgent, type StartDaemon } from './agent'
-import { SlotInput } from './input'
+import { realTimers, SlotInput } from './input'
+import { PastePreview } from './preview'
 import { bootAndroid, hostImage, runOrder, SERIAL, watchProcess } from './run'
 import { Screen } from './screen'
 import { settingsQueue } from './settings'
@@ -45,6 +46,8 @@ const SDK_POLL_MS = 5000
 const STORED_BYTES = LIMITS.apkBytes + 2 * LIMITS.packageBytes
 const STORED_FILES = 1 + 2 * (LIMITS.assets + 1)
 const KEPT_LINES = 20
+/** A paste waits no longer than this for the command that hides it. */
+const PREVIEW_MS = 3000
 
 export interface SlotOptions {
   secret: string
@@ -157,7 +160,12 @@ export async function startSlot(options: SlotOptions): Promise<Slot> {
       send({ t: 'failed', message: clean })
     },
   })
-  const input = new SlotInput(() => screen.target, { log, dropped: (why) => send({ t: 'dropped', why }) })
+  const preview = new PastePreview(
+    async (command) => (await adb.run(['-s', SERIAL, 'shell', command], PREVIEW_MS)).code === 0,
+    realTimers,
+    log,
+  )
+  const input = new SlotInput(() => screen.target, { log, preview, dropped: (why) => send({ t: 'dropped', why }) })
   const setting = settingsQueue(new Adb(SERIAL, adb.run), log)
   const agent = new SlotAgent({ startDaemon: options.startDaemon, adb, clock, lift: () => input.lift(), send, log })
   /** The app of the order, which is the only one an agent may open. */

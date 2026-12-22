@@ -14,6 +14,7 @@ import {
   type Answer,
 } from '../../scrcpy/control'
 import type { DroppedInput, Input, Key, SettingInput } from '../protocol'
+import type { PastePreview } from './preview'
 
 /** The stream that takes input now, and the size of its pictures. */
 export interface Target {
@@ -45,7 +46,7 @@ export interface Timers {
   after: (ms: number, run: () => void) => () => void
 }
 
-const realTimers: Timers = {
+export const realTimers: Timers = {
   now: () => performance.now(),
   after: (ms, run) => {
     const timer = setTimeout(run, ms)
@@ -105,9 +106,13 @@ export class SlotInput {
   private readonly timers: Timers
   private readonly log: (line: string) => void
   private readonly dropped: (why: DroppedInput) => void
+  private readonly preview: Pick<PastePreview, 'hidden' | 'hide' | 'rest'> | null
   /** Empty unless a paste is pending. */
   private queue: Waiting[] = []
-  /** The paste that the app may not have read yet. `set` once the server has set its clipboard. */
+  /**
+   * The paste that the app may not have read yet. `set` once the server has set its clipboard. With the sequence 0 it is
+   * not sent yet: it waits until Android will not show it.
+   */
   private paste: { sequence: bigint; set: boolean; cancel: () => void } | null = null
   private pastes = 0n
   /** When the sim has typed all it was given, keys too, by the slot's guess. */
@@ -124,11 +129,14 @@ export class SlotInput {
       log?: (line: string) => void
       /** Something of the person who still drives will not reach the sim. */
       dropped?: (why: DroppedInput) => void
+      /** What Android shows of a paste, which is hidden before one goes. */
+      preview?: Pick<PastePreview, 'hidden' | 'hide' | 'rest'>
     } = {},
   ) {
     this.timers = options.timers ?? realTimers
     this.log = options.log ?? (() => undefined)
     this.dropped = options.dropped ?? (() => undefined)
+    this.preview = options.preview ?? null
   }
 
   apply(input: Waiting): void {
@@ -182,6 +190,7 @@ export class SlotInput {
     // The answers to it went with the stream before.
     this.paste?.cancel()
     this.paste = null
+    this.preview?.rest()
   }
 
   /** The session is over: nothing more is sent. */
@@ -242,7 +251,9 @@ export class SlotInput {
       this.queue = []
     }
     while (this.paste === null && this.queue.length > 0) this.send(this.queue.shift() as Waiting)
-    if (this.queue.length === 0) this.full = false
+    if (this.queue.length > 0) return
+    this.full = false
+    if (this.paste === null) this.preview?.rest()
   }
 
   private send(input: Waiting): void {
@@ -278,6 +289,18 @@ export class SlotInput {
     if (/^[\x20-\x7e]*$/.test(text) && text.length <= TYPED_AT_ONCE && until - now <= TYPED_AT_ONCE * TYPE_MS) {
       this.typedUntil = until
       return target.write(textMessage(text))
+    }
+    const hidden = this.preview?.hidden ?? true
+    // Also when it is hidden: it then stays so for this one.
+    const ready = this.preview?.hide()
+    if (!hidden) {
+      // The text waits in its place, so that a hand-back meanwhile drops it like the rest.
+      this.queue.unshift({ t: 'text', text })
+      const paste = { sequence: 0n, set: false, cancel: () => undefined }
+      this.paste = paste
+      return void ready?.then(() => {
+        if (this.paste === paste) this.next()
+      })
     }
     const sequence = ++this.pastes
     target.write(clipboardMessage({ sequence, paste: true, text }))
