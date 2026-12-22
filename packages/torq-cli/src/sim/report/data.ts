@@ -30,6 +30,9 @@ const SHOTS: Record<string, string> = {
   offline: 'Offline',
 }
 
+/** Every name a check's screenshot can have. */
+export const SHOT_NAMES: readonly string[] = Object.keys(SHOTS)
+
 export const shotTitle = (file: string): string => {
   const name = file.replace(/^shots\//, '').replace(/\.png$/, '')
   return SHOTS[name] ?? name
