@@ -39,7 +39,9 @@ export interface MoveServerConfig {
 }
 
 export interface RunningMoveServer {
-  handle(request: Request): Promise<Response>
+  /** The port it listens on, on 127.0.0.1. */
+  port: number
+  handle(request: Request, socketAddress?: string | null): Promise<Response>
   stop(): Promise<void>
 }
 

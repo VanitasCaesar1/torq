@@ -53,7 +53,7 @@ export function sessionsDir(env: Env, platform: string = process.platform): stri
   return join(env.XDG_CACHE_HOME || join(home, '.cache'), 'torq', 'sessions')
 }
 
-function alive(pid: number): boolean {
+export function alive(pid: number): boolean {
   try {
     process.kill(pid, 0)
     return true

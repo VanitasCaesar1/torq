@@ -1,4 +1,4 @@
-// `torq sim` (docs/designs/simulators.md, "Commands"). Only `build` so far, and only with TORQ_EXPERIMENTAL_SIM=1.
+// `torq sim` (docs/designs/simulators.md, "Commands"). Only with TORQ_EXPERIMENTAL_SIM=1.
 import { resolve } from 'node:path'
 import { stringOption, type ParsedCommand } from '../args'
 import type { BuildDeps } from '../bundle/build'
@@ -6,13 +6,15 @@ import type { RnBuildDeps } from '../bundle/rn/build'
 import { detectFramework, findAppRoot, readTorqConfig } from '../config'
 import type { Context } from '../context'
 import { CliError } from '../errors'
-import { checkoutFrameworkId, makeSimBuild, SIM_ABIS, simBuildKey, type SimAbi } from '../sim/build'
+import { checkoutFrameworkId, makeSimBuild, SIM_ABIS, simBuildKey, type SimAbi, type SimBuildDeps } from '../sim/build'
 import type { ShipBuildDeps } from './build'
+import { runSimCheck, type SimCheckDeps } from './sim-check'
 
 export interface SimDeps {
   build: BuildDeps
   rnBuild: RnBuildDeps
   ship: ShipBuildDeps
+  check: SimCheckDeps
 }
 
 function abiOption(value: string | undefined): SimAbi {
@@ -20,6 +22,13 @@ function abiOption(value: string | undefined): SimAbi {
   if ((SIM_ABIS as readonly string[]).includes(value)) return value as SimAbi
   throw new CliError(`--abi must be ${SIM_ABIS.join(' or ')}`)
 }
+
+const buildDeps = ({ build, rnBuild, ship }: SimDeps): SimBuildDeps => ({
+  build,
+  rnBuild,
+  run: ship.run,
+  tool: ship.tool,
+})
 
 const KEYSTORES = {
   'torq.json': "torq.json's sim.keystore",
@@ -34,7 +43,7 @@ async function build(ctx: Context, parsed: ParsedCommand, deps: SimDeps): Promis
   const root = findAppRoot(ctx.cwd)
   const config = await readTorqConfig(root)
   const checkout = { root, config, ...detectFramework(root) }
-  const simDeps = { build: deps.build, rnBuild: deps.rnBuild, run: deps.ship.run, tool: deps.ship.tool }
+  const simDeps = buildDeps(deps)
 
   if (parsed.values['key-only'] === true) {
     ctx.out(simBuildKey(await checkoutFrameworkId(checkout, simDeps), abi))
@@ -59,5 +68,6 @@ async function build(ctx: Context, parsed: ParsedCommand, deps: SimDeps): Promis
 
 export async function runSim(ctx: Context, parsed: ParsedCommand, deps: SimDeps): Promise<number> {
   if (parsed.subcommand === 'build') return build(ctx, parsed, deps)
-  throw new CliError('expected a subcommand. Usage: torq sim <build>')
+  if (parsed.subcommand === 'check') return runSimCheck(ctx, parsed, { build: buildDeps(deps), check: deps.check })
+  throw new CliError('expected a subcommand. Usage: torq sim <build|check>')
 }
