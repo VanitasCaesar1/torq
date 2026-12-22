@@ -154,9 +154,12 @@ const runs = (): string[] => {
   return existsSync(folder) ? readdirSync(folder) : []
 }
 
-test('a sim host adds its DNS server to the same flags', () => {
+test('a sim host adds its DNS server to the same flags, and names its own renderer', () => {
   const flags = emulatorArgs({ port: 5554 })
   expect(emulatorArgs({ port: 5554, dnsServer: '9.9.9.9' })).toEqual([...flags, '-dns-server', '9.9.9.9'])
+  expect(emulatorArgs({ port: 5554, gpu: 'lavapipe' })).toEqual(
+    flags.map((flag) => (flag === 'software' ? 'lavapipe' : flag)),
+  )
 })
 
 describe('startEmulator', () => {

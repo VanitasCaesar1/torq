@@ -18,6 +18,7 @@ import {
   type StartOrder,
 } from '../src/sim/host/protocol'
 import { startSlot, type Slot, type SlotOptions } from '../src/sim/host/slot/main'
+import { LIVE_ENCODER } from '../src/sim/host/slot/screen'
 import { bootAndroid, hostAvd, hostImage, SERIAL, watchProcess } from '../src/sim/host/slot/run'
 import { makeSignedPackage } from '../src/sim/package'
 import { hostPins } from '../src/sim/sdk/install'
@@ -774,15 +775,19 @@ describe("the slot's SDK folder", () => {
     const sdk = sdkWith(['emulator', 'platformTools', 'plain'])
     const home = mkdtempSync(join(work, 'emu-'))
     const command = await hostAvd({ HOME: home, SIM_DNS: '9.9.9.9' }, sdk)
-    expect(command[0]).toBe(join(sdk, 'android/emulator/emulator'))
-    expect(command.slice(1, 5)).toEqual(['-avd', 'torq', '-port', '5554'])
+    // The variable and the flag belong together: without the other, each leaves the slow renderer.
+    expect(command.slice(0, 2)).toEqual(['/usr/bin/env', 'ANDROID_EMU_LAVAPIPE_GL_MODE_LLVMPIPE=1'])
+    expect(command[command.indexOf('-gpu') + 1]).toBe('lavapipe')
+    expect(command[2]).toBe(join(sdk, 'android/emulator/emulator'))
+    expect(command.slice(3, 7)).toEqual(['-avd', 'torq', '-port', '5554'])
     expect(command.slice(-4, -2)).toEqual(['-dns-server', '9.9.9.9'])
     // The program that emulates these is behind the slot's firewall, and the emulator would wait for it.
     expect(command.slice(-2)).toEqual(['-feature', '-BluetoothEmulation,-WiFiPacketStream'])
-    expect(await Bun.file(join(home, 'avd/torq.avd/config.ini')).text()).toContain(
-      // Under the SDK folder that `start.sh` makes for the emulator, which has no `android/` in it.
-      'image.sysdir.1=system-images/android-35/default/x86_64/\n',
-    )
+    const config = await Bun.file(join(home, 'avd/torq.avd/config.ini')).text()
+    // Under the SDK folder that `start.sh` makes for the emulator, which has no `android/` in it.
+    expect(config).toContain('image.sysdir.1=system-images/android-35/default/x86_64/\n')
+    // No more pictures than the live video has.
+    expect(config).toContain(`hw.lcd.vsync=${LIVE_ENCODER.maxFps}\n`)
     expect((await hostAvd({ HOME: home }, sdk)).slice(-4, -2)).toEqual(['-dns-server', '1.1.1.1'])
   })
 })
