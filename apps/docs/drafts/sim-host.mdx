@@ -10,7 +10,7 @@ a checkout on the server and tag it with the `TORQ_SIM_VERSION` of `.env`: `bun 
 
 A sim host is a Linux server of yours that runs an Android emulator for you. You run [`torq sim check`](/docs/sims) on your own computer, and the update is tried on the server. It is for you when your computer can't run an emulator, such as a Mac or a small laptop, or when the agent that checks your updates runs on such a machine.
 
-You can't watch or drive the sim yet, and a check on a host takes no video. You get the result, the report and the screenshots.
+You get the result, the report, the screenshots and a video of the check. You can't watch or drive the sim yet.
 
 The sim build and the update are still made on your computer. So it needs what [`torq sim build`](/docs/sims#the-sim-build) needs, JDK 17 and the Android SDK, unless you pass a sim build with `--build`.
 
@@ -132,7 +132,7 @@ It asks for a token at a hidden prompt, or reads `TORQ_SIM_TOKEN`. [Make one](#t
 torq sim check --host vps
 ```
 
-It builds the sim build and the update as [`torq sim check`](/docs/sims) does, uploads what the host does not have yet, and prints what happens there. The results, the exit codes and the [extra tries](/docs/sims#extra-tries) are the same. The evidence is downloaded to `.torq/sim/runs/<id>/`, or to `--out`: `result.json`, `report.html`, `summary.md`, `shots/` and the app's log.
+It builds the sim build and the update as [`torq sim check`](/docs/sims) does, uploads what the host does not have yet, and prints what happens there. The results, the exit codes and the [extra tries](/docs/sims#extra-tries) are the same. The evidence is downloaded to `.torq/sim/runs/<id>/`, or to `--out`: `result.json`, `report.html`, `summary.md`, `shots/`, `video.mp4` and the app's log. A screen that turns starts another file, `video-2.mp4`. `--no-video` leaves the video out.
 
 The host gets the sim build (your app, as an APK), the update's JavaScript and assets, their signatures, and the commit and its subject line. The update is signed on your computer with the sim build's throwaway key, and neither that private key nor your signing keys leave your computer.
 
@@ -162,10 +162,10 @@ torq sim stop vps/7f3k
 ```
 
 - `torq sim list` shows the sessions that have not ended on each host, and the tunnels that stay open.
-- `torq sim files` downloads a session's evidence again, to `.torq/sim/runs/<host>-<id>/`, or to `--out <dir>`, where it replaces no file.
-- `torq sim stop` ends a session. With `--delete`, it also deletes the evidence on the host.
+- `torq sim files` downloads a session's evidence again, to `.torq/sim/runs/<host>-<id>/`, or to `--out <dir>`, where it replaces no file. After a session has ended, that includes `session/report.html`: all that happened from its start to its end, with the videos of the time after the check.
+- `torq sim stop` ends a session. With `--delete`, it also deletes the evidence on the host. A session that a person drives at that moment ends only with `--force`, which needs a person token.
 
-A session that was kept open ends after 30 minutes without use, and every session ends 2 hours after it got the sim. The host keeps evidence for 7 days, and deletes the oldest sooner when all of it passes 10 GB.
+A session that was kept open ends after 30 minutes without use, and every session ends 2 hours after it got the sim. One session's evidence may take 2 GB, and a session that reaches that ends. The host keeps evidence for 7 days, and deletes the oldest sooner when all of it passes 10 GB.
 
 ## Tokens
 
