@@ -1,0 +1,35 @@
+# How to start an emulator that has no Bluetooth helper. This branch is not merged.
+name: spike-bluetooth
+on:
+  push:
+    branches: [spike/bluetooth]
+concurrency:
+  group: spike-bluetooth
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  bluetooth:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: "1.4.5"
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - run: bun install --frozen-lockfile
+      - run: bun src/bin.ts sim setup --accept-android-licenses
+        working-directory: packages/torq-cli
+      - run: |
+          E=~/.torq/sim/sdk/emulator
+          $E/emulator -help-all 2>&1 | grep -iE -A3 "netsim|packet|bluetooth|wifi" | head -60
+          grep -iE "bluetooth|packet|netsim|wifi" $E/lib/advancedFeatures.ini || true
+          find $E -iname '*netsim*' -maxdepth 3
+          find $E -name 'netsimd*' -type f | while read f; do mv "$f" "$f.away"; done
+      - run: bun test/zz-bluetooth.ts
+        working-directory: packages/torq-cli
