@@ -31,6 +31,13 @@ async function sees<T>(what: string, find: () => T | null | undefined | false): 
   }
 }
 
+const open = new Set<WebSocket>()
+
+/** Ends what a case left open when it stopped early: a person who still drives would keep the next cases from the sim. */
+export function closeViewers(): void {
+  for (const socket of open) socket.close()
+}
+
 /** `kind` is the link's: `p` for a person who may drive, `w` for one who only watches. */
 export async function openViewer(gate: string, token: string, session: string, kind: 'p' | 'w'): Promise<Viewer> {
   const post = (path: string, body: unknown, headers: Record<string, string>) =>
@@ -47,6 +54,8 @@ export async function openViewer(gate: string, token: string, session: string, k
   const socket = new WebSocket(`${gate.replace(/^http/, 'ws')}/v1/sessions/${session}/live?v=${PROTOCOL}`, {
     headers: { cookie, origin: gate },
   } as never)
+  open.add(socket)
+  socket.addEventListener('close', () => open.delete(socket))
   socket.binaryType = 'arraybuffer'
   const viewer: Viewer = {
     messages: [],
