@@ -1,5 +1,5 @@
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import {
   canonicalManifest,
   formatDwell,
@@ -67,6 +67,7 @@ import {
 } from '../health'
 import { keyIdOfPrivatePem, parseServerKeyLine } from '../keys'
 import { hasShipStore, realShipDoctorDeps, shipDoctorLines, type ShipDoctorDeps } from '../ship/doctor'
+import { checkRefusal, readResultFile, resultProblems, updateProblems } from '../sim/result-file'
 import { describePin } from './pin'
 import { putBody, putLines, rampFlags, rampOptions, requireRamps, type RampOptions } from './ramp'
 import { RELEASE_LIST_LIMIT } from '../releaseRef'
@@ -93,6 +94,8 @@ export interface PublishOptions {
   /** Answer "can this code ship as an update?" with an exit code, and publish nothing. */
   check: boolean
   json: boolean
+  /** A `torq sim check` result file that must have passed for exactly this Android update. */
+  requireCheck?: string
 }
 
 export function publishOptions(parsed: ParsedCommand): PublishOptions {
@@ -118,8 +121,17 @@ export function publishOptions(parsed: ParsedCommand): PublishOptions {
   const ramp = rampOptions(parsed.values)
   if (ramp !== null && parsed.values.rollout !== undefined) throw new CliError('--ramp cannot be used with --rollout')
   if (ramp !== null && stopped) throw new CliError('--ramp cannot be used with --stopped')
+  const platform = platformOption(parsed.values.platform, 'all')
+  const requireCheck = stringOption(parsed.values['require-check'])
+  if (requireCheck !== undefined) {
+    if (check || parsed.values['dry-run'] === true)
+      throw new CliError('--require-check cannot be used with --check or --dry-run: neither publishes')
+    if (platform === 'ios')
+      throw new CliError('--require-check cannot be used with --platform ios: a check covers Android only')
+    if (requireCheck === '') throw new CliError('--require-check needs the path of a check result.json')
+  }
   return {
-    platform: platformOption(parsed.values.platform, 'all'),
+    platform,
     channel,
     rollout: ramp !== null ? (ramp.steps[0] as number) : (intOption(parsed.values.rollout, 'rollout', 1, 100) ?? 100),
     message,
@@ -133,6 +145,7 @@ export function publishOptions(parsed: ParsedCommand): PublishOptions {
     dryRun: isDoctor || parsed.values['dry-run'] === true,
     check,
     json,
+    requireCheck,
   }
 }
 
@@ -516,6 +529,8 @@ interface FindingsOptions {
   noAssets?: boolean
   /** Called with each platform as soon as it is checked, so a caller can report what was done before an error. */
   onBuilt?: (built: Built) => void
+  /** A platform that is built already (`--require-check`): it is published as it is, not built again. */
+  prebuilt?: Built
 }
 
 const NO_CONSOLE_NOTE =
@@ -711,6 +726,123 @@ function bytecodeWarningsOf(rows: DashBinary[], item: Built, local: number): Byt
 }
 
 /**
+ * The part of a platform's build that needs no server: NitroUI's bundle, or for React Native the fingerprint and
+ * hermesc (section 8, step 1). `bundlePlatform` finishes it.
+ */
+async function startPlatform(
+  root: string,
+  config: TorqConfig,
+  platform: Platform,
+  options: FindingsOptions,
+): Promise<Built> {
+  const releaseId = Bun.randomUUIDv7()
+  const { nitro, rn } = options
+  options.progress(`${rn !== null && !rn.bundle ? 'Checking' : 'Building'} ${platform}`)
+  let identity: RnIdentity | null = null
+  let result: BuildResult
+  if (rn !== null) {
+    identity = await rnIdentity({ root, config, platform }, rn.deps, { lenient: rn.lenient })
+    result = {
+      frameworkId: identity.frameworkId,
+      requires: NO_REQUIREMENTS,
+      bytecode: new Uint8Array(0),
+      codeSha256: '',
+      fonts: [],
+    }
+  } else {
+    const { app, nitro: resolved, deps } = nitro as NitroSetup
+    result = await buildBundle({ root, app, platform, nitro: resolved, releaseId, sourceMap: options.sourceMap }, deps)
+  }
+  return {
+    ...result,
+    platform,
+    framework: rn !== null ? 'react-native' : 'nitro-ui',
+    rn:
+      identity === null
+        ? null
+        : {
+            identity,
+            build: null,
+            problems: [identity.engineProblem, identity.hermescProblem].filter((p): p is string => p !== null),
+            consoleProblems: [],
+          },
+    releaseId,
+    assets: null,
+    known: null,
+    notChecked: null,
+    firstSeen: null,
+    registeredAt: null,
+    unlaunched: [],
+    launched: [],
+    otherChannels: [],
+    signedBinaries: false,
+    others: [],
+    bytecodeWarnings: [],
+  }
+}
+
+/** A React Native platform's bundle, and the asset list of either framework. */
+async function bundlePlatform(root: string, config: TorqConfig, item: Built, options: FindingsOptions): Promise<void> {
+  const { nitro, rn } = options
+  const { platform, releaseId } = item
+  if (rn !== null && item.rn !== null && rn.bundle && item.rn.identity.hermesc !== null) {
+    const build = await buildRnBundle(
+      {
+        root,
+        config,
+        platform,
+        expo: rn.expo,
+        releaseId,
+        sourceMap: options.sourceMap,
+        identity: item.rn.identity,
+        requireClient: !rn.lenient,
+      },
+      rn.deps,
+    )
+    rn.tmpDirs.push(build.tmp)
+    item.rn.build = build
+    Object.assign(item, {
+      bytecode: build.bytecode,
+      codeSha256: build.codeSha256,
+      requires: { ...NO_REQUIREMENTS, reportsFrames: build.reportsFrames, hasAssetsMarker: build.hasAssetsMarker },
+      ...(build.sourceMap ? { sourceMap: build.sourceMap } : {}),
+      ...(build.mapError !== undefined ? { mapError: build.mapError } : {}),
+    })
+    if (!build.hasClient) item.rn.problems.push(NO_CLIENT)
+    if (rn.lenient && !build.rendersProvider) item.rn.problems.push(NO_PROVIDER)
+    item.assets = await collectRnAssets(build.assetsDir, platform)
+  } else if (nitro !== null && !options.noAssets) {
+    item.assets = await collectNitroAssets(item.fonts)
+  }
+}
+
+/**
+ * `publish --require-check`: refuses before the private key is read and before any request, unless the result passed
+ * and names exactly this app and this Android update. Returns the Android build, so the bytes compared are the bytes
+ * that are signed.
+ */
+async function requireCheck(
+  ctx: Context,
+  root: string,
+  config: TorqConfig,
+  given: { file: string; force: boolean },
+  options: FindingsOptions,
+): Promise<Built> {
+  const checked = await readResultFile(resolve(ctx.cwd, given.file), given.file)
+  const early = resultProblems(checked, config.appId)
+  if (early.length > 0) throw checkRefusal(given.file, early, given.force)
+  const item = await startPlatform(root, config, 'android', options)
+  await bundlePlatform(root, config, item, options)
+  const differences = updateProblems(checked, {
+    codeSha256: item.codeSha256,
+    assetsSha256: item.assets?.sha256 ?? null,
+    frameworkId: item.frameworkId,
+  })
+  if (differences.length > 0) throw checkRefusal(given.file, differences, given.force)
+  return item
+}
+
+/**
  * What `publish`, `doctor` and `--check` all need before they sign anything: each platform's bundle and whether the
  * server knows its framework id, by a device's launch or a registered build (iOS, then Android), then the
  * signed-answer rules, once. It reads the console's framework list; with no console, or a 0.4 console, it reads the
@@ -744,54 +876,8 @@ async function collectFindings(
     else item.bytecodeWarnings = warnings
   }
   for (const platform of platformsOf(options.platform)) {
-    const releaseId = Bun.randomUUIDv7()
-    const { nitro, rn } = options
-    options.progress(`${rn !== null && !rn.bundle ? 'Checking' : 'Building'} ${platform}`)
-    let identity: RnIdentity | null = null
-    let result: BuildResult
-    if (rn !== null) {
-      // Section 8, step 1 without the console: the fingerprint, the engine check, hermesc and its bytecode version.
-      identity = await rnIdentity({ root, config, platform }, rn.deps, { lenient: rn.lenient })
-      result = {
-        frameworkId: identity.frameworkId,
-        requires: NO_REQUIREMENTS,
-        bytecode: new Uint8Array(0),
-        codeSha256: '',
-        fonts: [],
-      }
-    } else {
-      const { app, nitro: resolved, deps } = nitro as NitroSetup
-      result = await buildBundle(
-        { root, app, platform, nitro: resolved, releaseId, sourceMap: options.sourceMap },
-        deps,
-      )
-    }
-    const item: Built = {
-      ...result,
-      platform,
-      framework: rn !== null ? 'react-native' : 'nitro-ui',
-      rn:
-        identity === null
-          ? null
-          : {
-              identity,
-              build: null,
-              problems: [identity.engineProblem, identity.hermescProblem].filter((p): p is string => p !== null),
-              consoleProblems: [],
-            },
-      releaseId,
-      assets: null,
-      known: null,
-      notChecked: null,
-      firstSeen: null,
-      registeredAt: null,
-      unlaunched: [],
-      launched: [],
-      otherChannels: [],
-      signedBinaries: false,
-      others: [],
-      bytecodeWarnings: [],
-    }
+    const prebuilt = options.prebuilt?.platform === platform ? options.prebuilt : null
+    const item = prebuilt ?? (await startPlatform(root, config, platform, options))
     if (api) {
       let frameworks: FrameworkEntry[] | null = null
       if (binaries && unreadable === null) {
@@ -823,7 +909,7 @@ async function collectFindings(
       if (unreadable !== null) {
         item.notChecked = unreadable
       } else if (frameworks !== null) {
-        const entry = frameworks.find((f) => f.frameworkId === result.frameworkId)
+        const entry = frameworks.find((f) => f.frameworkId === item.frameworkId)
         Object.assign(item, classify(entry, options.channel))
         item.firstSeen = entry?.firstSeen ?? null
         item.registeredAt = entry?.registeredAt ?? null
@@ -843,7 +929,7 @@ async function collectFindings(
           }
         }
         item.signedBinaries = frameworks.some((f) => f.signedAnswers)
-        item.others = othersOf(frameworks, result.frameworkId)
+        item.others = othersOf(frameworks, item.frameworkId)
         if (item.rn !== null && binaries !== null) {
           const failed = await rnConsoleChecks(binaries, config, item, item.rn, {
             mode: options.mode,
@@ -863,7 +949,7 @@ async function collectFindings(
           // NitroUI reads the rows only for these warnings, so a failure is a note and never stops anything.
           try {
             const rows = await binaries.binaryRows(config.appId, platform)
-            if (rows !== null) warnFromRows(item, rows, hermesVersion(result.bytecode))
+            if (rows !== null) warnFromRows(item, rows, hermesVersion(item.bytecode))
           } catch (error) {
             const reason =
               error instanceof ConsoleUnreadableError
@@ -879,46 +965,18 @@ async function collectFindings(
         if (!adminNoted) options.note(NO_CONSOLE_NOTE)
         adminNoted = true
         const rows = await api.binaries({ appId: config.appId, platform })
-        const same = rows.filter((b) => b.frameworkId === result.frameworkId)
+        const same = rows.filter((b) => b.frameworkId === item.frameworkId)
         item.known = same.length > 0 ? 'reported' : 'no'
         for (const b of same) {
           if (item.firstSeen === null || Date.parse(b.firstSeen) < Date.parse(item.firstSeen))
             item.firstSeen = b.firstSeen
         }
         item.signedBinaries = rows.some((b) => b.signedAnswers === true)
-        item.others = othersOfAdmin(rows, result.frameworkId)
+        item.others = othersOfAdmin(rows, item.frameworkId)
       }
     }
-    if (rn !== null && item.rn !== null && rn.bundle && item.rn.identity.hermesc !== null) {
-      // Bundling comes after the console checks, which can stop the publish: Metro takes a while.
-      const build = await buildRnBundle(
-        {
-          root,
-          config,
-          platform,
-          expo: rn.expo,
-          releaseId,
-          sourceMap: options.sourceMap,
-          identity: item.rn.identity,
-          requireClient: !rn.lenient,
-        },
-        rn.deps,
-      )
-      rn.tmpDirs.push(build.tmp)
-      item.rn.build = build
-      Object.assign(item, {
-        bytecode: build.bytecode,
-        codeSha256: build.codeSha256,
-        requires: { ...NO_REQUIREMENTS, reportsFrames: build.reportsFrames, hasAssetsMarker: build.hasAssetsMarker },
-        ...(build.sourceMap ? { sourceMap: build.sourceMap } : {}),
-        ...(build.mapError !== undefined ? { mapError: build.mapError } : {}),
-      })
-      if (!build.hasClient) item.rn.problems.push(NO_CLIENT)
-      if (rn.lenient && !build.rendersProvider) item.rn.problems.push(NO_PROVIDER)
-      item.assets = await collectRnAssets(build.assetsDir, platform)
-    } else if (nitro !== null && !options.noAssets) {
-      item.assets = await collectNitroAssets(result.fonts)
-    }
+    // Bundling comes after the console checks, which can stop the publish: Metro takes a while.
+    if (prebuilt === null) await bundlePlatform(root, config, item, options)
     built.push(item)
     options.onBuilt?.(item)
   }
@@ -1869,14 +1927,34 @@ async function publishRun(
   const hasConfig = await Bun.file(torqJsonPath(root)).exists()
   const config = isRn && options.dryRun && !hasConfig ? NO_CONFIG : await readTorqConfig(root)
   const channel = options.channel ?? config.channel
-  const privatePem = options.dryRun ? null : await readPrivateKey(root, ctx)
-  // A key that signing would refuse stops the run here, before any build or upload.
-  const keyId = privatePem === null ? null : await keyIdOfPrivatePem(privatePem)
+  // A key that signing would refuse stops the run here, before any build or upload. With --require-check the key is read
+  // only once the result fits.
+  const readKey = async () => {
+    const pem = await readPrivateKey(root, ctx)
+    return { privatePem: pem, keyId: await keyIdOfPrivatePem(pem) }
+  }
+  const none = { privatePem: null, keyId: null }
+  const early = options.dryRun || options.requireCheck !== undefined ? null : await readKey()
   const rn: RnSetup | null = isRn
     ? { expo: detected.expo, deps: rnDeps, bundle: true, lenient: options.dryRun, tmpDirs }
     : null
   const nitro: NitroSetup | null =
     rn === null ? { app: await readAppJson(root), nitro: await deps.resolve(root), deps } : null
+  const building: FindingsOptions = {
+    platform: options.platform,
+    nitro,
+    rn,
+    sourceMap: options.sourceMap === 'paths',
+    progress: ctx.out,
+    note: ctx.out,
+    noAssets: options.noAssets,
+  }
+  if (options.requireCheck !== undefined) {
+    const given = { file: options.requireCheck, force: options.force }
+    building.prebuilt = await requireCheck(ctx, root, config, given, building)
+    if (options.platform === 'all') ctx.out('ios: not checked (a check covers Android only)')
+  }
+  const { privatePem, keyId } = early ?? (options.dryRun ? none : await readKey())
 
   let api: AdminApi | null = null
   let binaries: BinariesApi | null = null
@@ -1904,16 +1982,10 @@ async function publishRun(
   if (options.ramp !== null && !options.dryRun) await requireRamps(ctx, config)
 
   const { built, answerProblems, answerNotes } = await collectFindings(root, config, api, binaries, ctx, {
-    platform: options.platform,
-    nitro,
-    rn,
-    sourceMap: options.sourceMap === 'paths',
-    progress: ctx.out,
-    note: ctx.out,
+    ...building,
     channel,
     mode: options.dryRun ? 'doctor' : 'publish',
     force: options.force,
-    noAssets: options.noAssets,
   })
 
   if (options.dryRun) {

@@ -13,6 +13,7 @@ What changed in each version of `torq-cli`, `nitro-ui-torq` and `react-native-to
 - CLI: `torq sim check --serial <id>` tries this checkout's update on an emulator or a phone, against a Torq server on the same machine, and says whether it is healthy. It answers only with `TORQ_EXPERIMENTAL_SIM=1` (docs/designs/simulators.md)
 - CLI: `torq sim check` records the screen, keeps the app's log and any crash record, and writes `report.html` and `summary.md`. `--also` tries the rollback, dark mode, large text, landscape and no network after a healthy result, and `--then` runs a command while the app is open. The package grows by about 1 MB for the screen recorder (docs/designs/simulators.md)
 - CLI: `torq sim doctor` says whether a machine can run an Android emulator, and `torq sim setup` downloads Google's, pinned, after its licence is accepted. `torq sim check` without `--serial` starts one and stops it at the end, `--keep` leaves it running, and `torq sim list` and `torq sim stop` show and end them. The next run removes what a killed one left. The commands answer only with `TORQ_EXPERIMENTAL_SIM=1` (docs/designs/simulators.md)
+- CLI: `torq publish --require-check <result.json>` publishes only when that `torq sim check` passed and was of the Android update being published, and refuses anything else before it signs or sends. The option answers only with `TORQ_EXPERIMENTAL_SIM=1` (docs/designs/simulators.md)
 
 ## 0.6.2 - 2026-12-21
 
