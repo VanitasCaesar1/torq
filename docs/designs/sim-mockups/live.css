@@ -168,25 +168,6 @@ header .right {
   margin-right: 8px;
   white-space: nowrap;
 }
-.faces {
-  display: flex;
-}
-.faces span {
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  font-size: 10px;
-  font-weight: 600;
-  color: var(--tq-ini-fg);
-  background: var(--tq-ini-3);
-  box-shadow: 0 0 0 2px var(--background);
-}
-.faces span + span {
-  margin-left: -4px;
-  background: var(--tq-ini-5);
-}
 
 /* The room: who drives, the sim, what is known */
 main {

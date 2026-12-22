@@ -1,8 +1,9 @@
 # Sims: check an update on a real Android build, and watch it live
 
 *   **Author:** Chakravarthi Chintapatla
-*   **Status:** Approved by the owner on 2026-12-22 (A1 to A3). Spike A is done; its results are in "Spikes".
-*   **Version:** r4
+*   **Status:** Approved by the owner on 2026-12-22 (A1 to A4). Spikes A and B are done; their results are in
+    "Spikes".
+*   **Version:** r5
 *   **Revision log:**
     *   r1 (2026-12-22): first draft.
     *   r2 (2026-12-22): applies a review by nine reviewers. One loop replaces the separate download and first-run
@@ -16,6 +17,8 @@
     *   r4 (2026-12-22): writes in the results of spike A, and what building the check changed. An update is called
         bad only when its own JavaScript threw or when it failed in two runs, because React Native can crash by itself
         when it starts.
+    *   r5 (2026-12-22): writes in the results of spike B and the changes that `sim-host.md` lists under "Changes to
+        simulators.md". The first release of the host runs one sim.
 *   **Date:** 2026-12-22
 *   **Amends:** [torq.md](torq.md), [ship.md](ship.md) and [AGENTS.md](../../AGENTS.md). The exact text is in
     "Sections of earlier designs this amends".
@@ -108,8 +111,8 @@ tests and nothing more.
     agent" and "one person" controls the sim at a time, and the page always says which.
 9.  **An agent can use the sim.** It can read the screen as a tree, tap, type, scroll, take screenshots and read logs,
     on the session its check left open.
-10. **A session on a host starts quickly and clean.** The first picture shows within 3 seconds of a claim, and nothing
-    of the last session is on the sim.
+10. **A session on a host starts quickly and clean.** The first picture shows within 3 seconds of a claim that gets a
+    sim which is ready, and nothing of the last session is on the sim.
 11. **`torq publish` can require it.** `--require-check <result>` refuses code that differs from the code that passed.
 12. **Nothing is open to the internet by default.** The host listens on its own loopback address until its owner sets
     up more.
@@ -134,14 +137,14 @@ tests and nothing more.
 
 ## Open Questions
 
-*   **Q1. Spike results.** Each item in "Spikes" has a planned path and a fallback. Spike A's results are in "Spikes".
-    Spike B's are written there before `sim-host.md` is written.
-*   **Q2. A machine for the host.** Spike B and the host's final proof need one x86_64 Linux machine with KVM for about
-    two days. First choice, at no cost: a Windows 11 laptop with Linux in WSL2, which can give Linux `/dev/kvm`; not
-    checked yet, and WSL's memory limit may need raising. Otherwise a rented one (for example an AWS C8i or M8i with
-    nested virtualization, or a bare-metal server), which the owner picks and pays for. Hetzner Cloud and Hostinger VPS
-    plans have no nested virtualization. Spike B records a server's monthly price for the docs. The check (PRs 1 to 6)
-    does not wait for this.
+*   **Q1. Spike results.** Each item in "Spikes" has a planned path and a fallback. Both spikes' results are in
+    "Spikes".
+*   **Q2. A machine for the host.** The host's final proof needs one x86_64 Linux machine with KVM for about two days.
+    First choice, at no cost: a Windows 11 laptop with Linux in WSL2, which can give Linux `/dev/kvm`; not checked
+    yet, and WSL's memory limit may need raising. Otherwise a rented one (for example an AWS C8i or M8i with nested
+    virtualization, or a bare-metal server), which the owner picks and pays for. Hetzner Cloud and Hostinger VPS plans
+    have no nested virtualization. The final proof records a server's monthly price for the docs. The check (PRs 1 to
+    6) does not wait for this.
 
 ## Owner Approvals
 
@@ -155,7 +158,7 @@ tests and nothing more.
     made by the `image` workflow. It holds no Google software; each host downloads the emulator from Google after its
     owner accepts Google's licence. **Approved 2026-12-22.**
 *   **A4. The host's detail and look, later.** `sim-host.md` and the mock-ups of the live page come to the owner after
-    spike B, before the host is built. Nothing to approve now.
+    spike B, before the host is built. Both were approved on 2026-12-22.
 
 ### Sections of earlier designs this amends
 
@@ -320,7 +323,7 @@ may add `@<frames>` to a reason; it is cut off first and kept for the report.
 Causes of `inconclusive`: `no_contact` (the app never asked for updates), `phone_locked`, `slow_machine`, `not_staged`
 (R was never downloaded), `timeout`, `not_in_front` (something covered the app or the screen went off), `hook_not_run`
 and `hook_miss` (Torq's Android hook did not work in this app), `device_refused`, `install_failed`, `sim_died`,
-`unstable` (the update failed in one run and not in another).
+`unstable` (the update failed in one run and not in another), and on a host `stopped` (the session was ended first).
 
 What a healthy result does **not** say: that every screen works, that production's server, key and signed answers are
 set up right, that the app copes with a permission the user has not given, or that a slower phone will manage the
@@ -358,17 +361,19 @@ healthy.
 
 5.  **Doubt.** The check uninstalls the app and runs steps 2 to 4 once more, in the same sim, session and recording,
     when one run is not enough to go by:
-    *   **The update failed, and its own JavaScript did not throw.** An error from the update's JavaScript names places
-        in its code (`js_error@<frames>`), and one is enough. An error thrown while the bundle loads names none, so it
-        takes two runs. A crash, a hang, a process that Android ended, or an error from native code is believed only
-        when a second run rolls back too, whatever its reason: Torq reports one and the same crash as `js_error` or
-        `not_marked`, by which of them it saw first. A run that ends any other way gives `inconclusive` (`unstable`).
+    *   **The update failed, and its own JavaScript did not throw.** An error from the update's JavaScript names
+        places in its code (`js_error@<frames>`), and one is enough. An error thrown while the bundle loads names
+        none, so it takes two runs. A crash, a hang, a process that Android ended, or an error from native code is
+        believed only when a second run rolls back too, whatever its reason: Torq reports one and the same crash as
+        `js_error` or `not_marked`, by which of them it saw first. A run that ends any other way gives `inconclusive`
+        (`unstable`).
     *   **The app as built did not stay open.** A second `broken_before_update` stands.
     *   **The transfer or the install went wrong:** `install_failed`, `not_staged`, `timeout`, or `device_refused` for
         a `hash`. The second result stands.
 
-    There are at most three runs: an app that dies once as built and then fails with the update gets a third. The
-    report says that it ran more than once, and shows each result.
+    There are at most three runs. An app that dies once as built and fails once with the update, in either order, gets
+    a third: the run in which it died never tried the update. The report says that it ran more than once, and shows
+    each result.
 
     This matters because React Native can crash by itself when it starts. It starts the app's JavaScript while its
     image library, Fresco, is still being set up on another thread (`ReactHostImpl.kt`), and an image drawn before
@@ -572,8 +577,9 @@ interface SimError { v: 1; error: { message: string } }
 While a check runs, `result.json` holds a `SimError` that says it did not finish, so a killed one can't look like a
 pass. While `--then` runs, `then.exitCode` is null and `exitCode` is 5.
 
-`sim` is null for `needs_store_build`. With `--json`, a check prints a `SimResult` for every result and a `SimError`
-when it fails after its options were read. A mistyped option prints text, as everywhere in the CLI.
+`sim` is null for `needs_store_build`, and on a host when the session ended before the check had a result. With
+`--json`, a check prints a `SimResult` for every result and a `SimError` when it fails after its options were read. A
+mistyped option prints text, as everywhere in the CLI.
 
 Video, screenshots and logs can hold private data, so they stay on the machine that ran the check. Nothing goes to the
 developer's Torq server. Logs are limited to the app's own lines and pass through the CLI's masker (`ship/redact.ts`),
@@ -603,10 +609,9 @@ It is a guard against mistakes, not a security boundary: someone who can publish
 
 ### Live sims: the host
 
-This section fixes what the host is, whom it trusts and what it promises. `docs/designs/sim-host.md` adds the rest
-after spike B: message formats, database tables, every request and response, encoder settings, the page's layout and
-mock-ups, the exact firewall rules and the file list of each pull request. The host is not built before the owner
-approves it (A4).
+This section fixes what the host is, whom it trusts and what it promises. [sim-host.md](sim-host.md) adds the rest:
+message formats, database tables, every request and response, encoder settings, the page's layout and mock-ups, the
+exact firewall rules and the file list of each pull request. The host is not built before the owner approves it (A4).
 
 ```text
    browser (watch / control)        agent (agent-device, MCP)       torq sim check --host
@@ -634,8 +639,8 @@ One image, `torq-sim`, runs as either the gate or a slot.
 
 **Setting one up**, on a Linux machine with KVM and Docker:
 
-1.  `torq sim-host init --sims 1` on the developer's machine writes `.torq/sim-host/` (compose file, `.env`) and
-    prints the next two commands.
+1.  `torq sim-host init` on the developer's machine writes `.torq/sim-host/` (compose file, `.env`) and prints the
+    next two commands.
 2.  Copy the folder to the server, as `torq deploy` does for Docker.
 3.  On the server, `docker compose run --rm sdk` shows Google's licence, asks, and downloads the emulator. `docker
     compose up -d` starts the gate and the slots.
@@ -650,21 +655,21 @@ https://sims.example.com` on the agent's machine asks for it at a hidden prompt,
 sends one request that starts the check. The slot runs the same code as a local check. The signing key never leaves
 the developer's machine, and the slot's local server is reachable only from inside the slot.
 
-**Life of a slot.** The container starts, wipes its data volume, sets its firewall, drops its privileges, asks the
-gate whether it may boot, boots an emulator, and reports `ready`. If the wipe or the firewall fails it exits and never
-reports ready. When a session ends the container exits and Docker starts it again. Docker keeps a restarted
+**Life of a slot.** The container starts, wipes its data volume, sets its firewall, drops its privileges, boots an
+emulator as soon as the gate has connected to it, and reports `ready`. If the wipe or the firewall fails it exits and
+never reports ready. When a session ends the container exits and Docker starts it again. Docker keeps a restarted
 container's files, so the slot's root is read-only, `/tmp` is in memory, and everything a session writes (the
 emulator's data, the APK, the local server) is on that one volume.
 
-**Session states:** `ready` → `checking` (nobody can touch the sim) → `open` (controller: nobody, the agent, or one
+**Session states:** `starting` → `checking` (nobody can touch the sim) → `open` (controller: nobody, the agent, or one
 person) → `ended`. A session ends after 30 minutes without a viewer or a command, or after 2 hours. Both are settings.
-A claim on a host with no free slot is refused with the time the oldest session ends; `--wait <minutes>` tries again.
+A claim waits for a sim that is still starting. A new check ends the open session that the same token left, unless a
+person drives. When somebody else's session has the sim, the claim is refused with the time that session ends at the
+latest; `--wait <minutes>` tries again.
 
-**Sims that don't disturb each other.** A booting emulator can slow the one beside it, and a slow sim can fail a good
-update. So the gate uses at most one slot for every 4 CPUs and 10 GB of memory, and says when it leaves one off. Each
-slot is tied to its own CPUs. Booting and step 4 of a check exclude each other on one host: a slot waits to boot while
-another is in step 4, and step 4 waits for a boot that has begun. Each waits 5 minutes at most. A check that then had
-to run beside a boot says so in its report.
+**One sim for each host**, in the first release. A booting emulator can slow the one beside it, and a slow sim can
+fail a good update. S11, which measures that, needs a bigger machine than spike B had. A host with several sims
+follows once it has passed. The slot is tied to 4 CPUs.
 
 **Losing a piece.** The gate records video and logs as they arrive, so evidence survives a slot that dies. An emulator
 that dies during a check gives `inconclusive` (`sim_died`); it is never restarted under the same session. A gate
@@ -672,8 +677,9 @@ restart ends open sessions and keeps evidence. `torq sim list` shows open sessio
 
 #### Access
 
-*   **SSH, the default.** Every command opens `ssh -N -L` to the gate for as long as it runs. No port is open. The
-    token is in `.torq/sim/hosts.json` (mode 0600, git-ignored).
+*   **SSH, the default.** Every command opens `ssh -N -L` to the gate. `open`, `agent` and `check --keep` leave one
+    tunnel behind, which ends with the sessions that need it. No port is open. The token is in `.torq/sim/hosts.json`
+    (mode 0600, git-ignored).
 *   **HTTPS.** `--domain sims.example.com` adds Caddy to the compose file. `--origin <url>` is for a server that
     already has a proxy (Traefik, Dokploy, Tailscale Serve). It is needed for links other people open. The docs do not
     describe a public Cloudflare Tunnel: Cloudflare's terms restrict video on it below the Enterprise plan.
@@ -694,10 +700,10 @@ traces.
 
 **Links only watch.** `torq sim share` and `--keep` print one. Several people can open it until the session ends,
 `--for` passes (24 hours at most) or it is revoked. A watcher sees the screen, the timeline and the result, not the
-log. The one exception is `torq sim open`, which gives the person who ran it a link that works once, within 60
-seconds, and opens the page with control. The secret is in the part of the address after `#`, which browsers do not
-send. The page posts it once, removes it from the address bar, and gets an HttpOnly, SameSite=Strict cookie for that
-session.
+log. The one exception is `torq sim open`, which gives the person who ran it a link that works once, within 10
+minutes, and opens the page with control, on a phone too. The secret is in the part of the address after `#`, which
+browsers do not send. The page posts it once, removes it from the address bar, and gets an HttpOnly, SameSite=Strict
+cookie for that session. The person's cookie can open the report for 24 hours after the end.
 
 The gate checks `Host` and `Origin` on every request and at every WebSocket upgrade, on localhost too. It drops and
 logs input from a watcher.
@@ -706,13 +712,13 @@ logs input from a watcher.
 
 The gate holds one value per session: nobody, the agent, or one person. It alone decides; no other part is asked.
 
-*   An agent gets control by sending its first command while nobody holds it.
-*   A person presses **Take over**. From then on the gate refuses the agent's changing commands with
-    `person_in_control`. Reads still work. A command that is already running gets 5 seconds to finish, then it is
-    stopped. The person has control only once nothing of the agent's is running, and the page says "Stopping the
-    agent" until then.
-*   **Hand back**, closing the page for 10 seconds, or 2 minutes without input gives control back.
-*   Another person can take it from the first after a prompt that the first person sees.
+*   An agent gets control by sending a command that changes something while nobody holds it.
+*   A person presses **Take over**. From then on the gate refuses the agent's changing commands with agent-device's
+    own code `DEVICE_IN_USE` and `person_in_control` in the message. Reads still work. A command that is already
+    running gets 5 seconds to finish, then agent-device is ended, and reads stop too until the person hands back. The
+    person has control only once nothing of the agent's is running, and the page says "Stopping the agent" until then.
+*   **Hand back**, closing the page for 10 to 15 seconds, or 2 minutes without input gives control back.
+*   Another person who presses **Take over** is told "Someone else is driving".
 *   During a check nobody has control, and the page says "Checking. The sim is locked until the update has a result."
 
 #### The live page
@@ -728,12 +734,12 @@ entry, so it uses the console's tokens, fonts, logo and components and adds noth
     that moment.
 *   **The side panel** has the update (the result, what is running, the timings) and, for people with a token, the
     app's log with a filter. The person in control also gets home, back, rotate, dark mode, text size and network
-    (normal, slow, offline).
+    (normal, offline).
 *   **The control bar** says who is in control in words ("Agent is driving", "You are driving", "Watching") and holds
     **Take over**, screenshot, share and stop.
 *   **On a phone** the sim fills the width, the tape stays at the bottom, and the panel is a sheet.
-*   **States:** waiting for a sim, sim starting, checking, live, connection lost, sim ended, link ended, and a browser
-    that can't decode the video, which shows one screenshot a second instead.
+*   **States:** sim starting, checking, live, connection lost, sim ended, link ended, and a browser that can't decode
+    the video, which shows one screenshot a second instead.
 *   Every control works from the keyboard and has a label and a visible focus. Reduced motion is respected.
 
 #### Agents
@@ -759,7 +765,7 @@ A sim runs code from pull requests and from agents. The host's rules:
     start script runs; then everything runs as two ordinary users with no capabilities and `no-new-privileges`.
 *   **The network.** Inside the emulator `10.0.2.2` means the container's own loopback, so rules on the Docker network
     are not enough. The firewall blocks the emulator's user from loopback, private, shared, link-local and cloud
-    metadata addresses, IPv4 and IPv6, and from the gate and other slots. They are the ranges the server's own guard
+    metadata addresses, from the gate, and from all of IPv6. For IPv4 they are the ranges the server's own guard
     refuses (`packages/torq-server/src/adapters/guard.ts`), and a test checks that both agree. The internet stays
     reachable, because most apps need their backend. The emulator gets a public DNS server (`-dns-server`, a setting),
     since Docker's own is on a blocked address.
@@ -767,8 +773,8 @@ A sim runs code from pull requests and from agents. The host's rules:
     flag, so its control service stays on loopback with its token check.
 *   **The gate** holds token hashes, the slots' secrets and evidence. It holds no Torq credential, no store credential
     and no GitHub token.
-*   **Evidence** is deleted after 7 days, or when it passes 10 GB in all or 500 MB for one session, oldest first.
-    `torq sim stop --delete` removes it at once. Text typed by a person or an agent is recorded as "typed 8
+*   **Evidence** is deleted after 7 days, or when it passes 10 GB in all, oldest first. A session that reaches 2 GB
+    ends. `torq sim stop --delete` removes it at once. Text typed by a person or an agent is recorded as "typed 8
     characters". The page and the report show a "Recording" sign.
 *   **On the developer's own machine** none of this containment exists. `torq sim check` without a host says once that
     the app can reach services on this machine, and that builds from strangers belong on a host or a CI runner.
@@ -806,14 +812,14 @@ GitHub's statement. Live viewing is not allowed. So `torq sim open`, `--keep` an
 | `torq sim build [--abi x86_64\|arm64-v8a] [--out <dir>] [--key-only]` | Makes a sim build, or says that a matching one exists. `--key-only` prints the cache key `<framework id>-<abi>` and builds nothing |
 | `torq sim check [--build <dir>] [--serial <id> \| --host <name>] [--also <list>] [--then <command>] [--keep] [--wait <min>] [--out <dir>] [--no-video] [--no-assets] [--replace-app] [--json]` | Runs the check. `--then` is not for `--host`, and `--no-assets` is for NitroUI |
 | `torq sim list` | Open sims and sessions, here and on the hosts this checkout knows |
-| `torq sim stop <session \| local> [--delete]` | Ends one, and with `--delete` removes its evidence |
+| `torq sim stop <session \| local> [--delete] [--force]` | Ends one, and with `--delete` removes its evidence. `--force` also while another person drives |
 | `torq sim files <session> [--out <dir>]` | Downloads a session's evidence |
 | `torq sim open <host>/<session>`, or `--host <name> [--build <dir>]` | Opens the live page with control, on an open session or a new one |
 | `torq sim share <session> [--for <time>] [--revoke]` | A watch link; `--revoke` ends all of the session's links |
 | `torq sim agent <session> [--json]` | How an agent connects |
-| `torq sim-host init [--sims <n>] [--domain <name> \| --origin <url>] [--out <dir>]` | Writes the host's folder |
+| `torq sim-host init [--domain <name> \| --origin <url>] [--out <dir>]` | Writes the host's folder |
 | `torq sim-host add <name> <ssh target \| https url> [--dir <folder>]`, `remove`, `list` | Hosts this checkout knows |
-| `torq sim-host token <name> [--agent] [--expires <days>] [--revoke <token name>]` | Makes, lists or ends tokens, over SSH |
+| `torq sim-host token <name> [--agent] [--expires <days>] [--list] [--revoke <token name>]` | Makes, lists or ends tokens, over SSH |
 | `torq publish --require-check <result.json>` | See "Publishing what passed" |
 
 `torq.json` gains an optional block: `"sim": { "keystore": "…", "alias": "…" }`.
@@ -868,7 +874,7 @@ build --abi arm64-v8a` and an upload step.
 
 ### Spikes
 
-Two branches that are not merged. The results go into this document. Spike A's branch is `spike/sims`.
+A branch that is not merged, `spike/sims`. The results go into this document.
 
 **Spike A**, before PR 2. It runs in GitHub Actions, with `scripts/pack-smoke.ts` for the versions in S1 (it gains
 `--abi`) and `scripts/rn-device-proof.ts --platform android --abi x86_64` and one NitroUI app for the rest.
@@ -895,9 +901,8 @@ Two branches that are not merged. The results go into this document. Spike A's b
 
 **Goal 2's numbers**, with the finished `torq sim check` (`sim-repeat.yml`, 2026-12-22, 4 vCPU, with video): a good
 update was `healthy` 200 times out of 200, and each of B1 to B6 and O1 gave its expected result 20 times out of 20 on
-each framework that ran it, 220 in all.
-With the start of the emulator and the build of the update, a check of a good update took 38 to 94 s, and one of an
-update that has to fail twice 85 to 161 s.
+each framework that ran it, 220 in all. With the start of the emulator and the build of the update, a check of a good
+update took 38 to 94 s, and one of an update that has to fail twice 85 to 161 s.
 
 **Spike B**, before `sim-host.md`, on the machine in Q2.
 
@@ -908,6 +913,17 @@ update that has to fail twice 85 to 161 s.
 | S9 | Does scrcpy stream while agent-device drives, and does take-over stop a long scroll and a text entry that are already running? | Both | Drive through scrcpy's own input |
 | S10 | Tap to picture through SSH and HTTPS, and CPU with 0, 1 and 5 viewers? | Under 300 ms on a 50 ms connection | Lower size and frame rate |
 | S11 | Is a good update still `healthy` while a second slot boots and a third is being driven? | 50 of 50 | One slot per 6 CPUs; no boot during a whole check |
+
+**What spike B found** (2026-12-22, on GitHub's `ubuntu-24.04` machines, 4 vCPU and 16 GB, instead of Q2's machine;
+nothing was served outside the machine that ran it):
+
+| # | Result |
+|---|---|
+| S7 | Passed. The emulator boots in 36 to 45 s as an ordinary user with no capability, now or later, on a read-only root. The next session, in the same container started again, finds no file, app or key of the last. It needs four small libraries from the image, and 4.3 GB of the slot's 6 GB. An emulator that finds `adb` in its SDK folder starts an `adb` server with a port, so it gets a folder without one |
+| S8 | Passed. Without the firewall, the app in the emulator reached the slot's own ports, another container, the Docker gateway, the machine, cloud metadata and IPv6. With it, none of them, while a public name loads and `adb reverse` works. The slot's own user, `box`, reaches its own server and nothing else: no public address, not the machine, and it can't look up a name. Any other user reaches nothing. Without the right to set a firewall the slot ends and never says ready. Azure's service at `168.63.129.16` has a public address, so it stays reachable unless it is named |
+| S9 | Passed with a change. scrcpy streams while agent-device drives. Ending only the agent's request does not stop what it started: a scroll went on for 9 s, and typing for more than 12. Ending agent-device's program stopped both within 0.3 s, and the agent could go on 2 to 3 s after it was started again |
+| S10 | Passed with a simulated 50 ms connection of 20 Mbit/s, 60 taps each: through SSH half of the taps showed within 184 ms and the slowest after 253 ms; through HTTPS 175 and 223 ms; without the delay 134 ms, and 1 of 60 took longer than 300 ms. A new viewer saw a picture after 175 to 248 ms. The gate took under 1% of one CPU with 0, 1 and 5 viewers, and a viewer 2 to 3 Mbit/s. A still screen costs 8% of one CPU. One that always moves takes all four CPUs, with or without a stream, and 18 pictures a second reach the viewer. Not tried: a real connection, Safari, a phone |
+| S11 | Not run: three sims need 12 CPUs. The first release has one sim for each host |
 
 ## Alternatives Considered
 
@@ -1053,7 +1069,8 @@ update that has to fail twice 85 to 161 s.
     terms](https://docs.github.com/en/site-policy/github-terms/github-terms-for-additional-products-and-features);
     [KVM on Linux
     runners](https://github.blog/changelog/2024-04-02-github-actions-hardware-accelerated-android-virtualization-now-available/).
-*   Hostinger: [nested virtualization is not supported](https://support.hostinger.com/en/articles/10429687-is-nested-virtualization-supported).
+*   Hostinger: [nested virtualization is not
+    supported](https://support.hostinger.com/en/articles/10429687-is-nested-virtualization-supported).
 *   Cloudflare: [terms on video](https://www.cloudflare.com/service-specific-terms-application-services/).
 
 ## Future Improvements
@@ -1061,6 +1078,8 @@ update that has to fail twice 85 to 161 s.
 *   Results on the Torq server and in the console, and a ramp that waits for one, using the code hash.
 *   Update over an earlier update (`--from <release>`), as on a phone that already took one.
 *   Knowing without `--build` that a change needs a store build, from a committed list of framework ids.
+*   Several sims on one host, once S11 has passed, and then a line for those who wait.
+*   A watch link that follows an agent from one session to its next.
 *   Two builds side by side on the live page, and clicking the tape while the session is live.
 *   More Android versions, language and location settings, an allow-list for the sim's internet access.
 *   Opening any APK on the live page, such as a tester's build on the real preview channel.
@@ -1085,7 +1104,7 @@ hidden behind `TORQ_EXPERIMENTAL_SIM=1` until the last. "Needs" lists what must 
 | 4 | `sim/emulator` | `setup`, `doctor`, starting an emulator, `--keep`; the KVM job in CI | 3 |
 | 5 | `sim/evidence` | Video, screenshots, logs, report, summary, `--also`, `--then` | 4 |
 | 6 | `sim/require-check` | `torq publish --require-check` | 3 |
-| B | `spike/sim-host` | Spike B, S7 to S11, on Q2's machine. Not merged | 5 |
+| B | `spike/sims` | Spike B, S7 to S10. Not merged | 5 |
 | 7 | `docs/sim-host` | `sim-host.md` and the mock-ups; A4 approved | B |
 | 8 | `sim/host` | Gate, slots, image, firewall, tokens, `torq sim-host`, `check --host` | 7 |
 | 9 | `sim/live-gate` | Video relay, control, links | 8 |
@@ -1204,8 +1223,8 @@ All under **`packages/torq-cli/src/sim/`** (Create) unless a path says otherwise
     scrcpy's own documents; recorded in **`src/sim/PROVENANCE.md`** (Create).
 3.  **`packages/torq-cli/src/sim/{record,logs,extras}.ts`**, **`src/sim/report/{html,markdown}.ts`** (Create).
 4.  **`packages/torq-cli/src/ship/redact.ts`** (Modify). Bearer tokens, `torq_pat_` and `torq_svc_` values.
-5.  **`packages/torq-cli/THIRD_PARTY_NOTICES.md`**, **`package.json`**, **`bun.lock`** (Modify). scrcpy and
-    Mediabunny (MPL-2.0, with its source link).
+5.  **`packages/torq-cli/THIRD_PARTY_NOTICES.md`**, **`package.json`**, **`bun.lock`** (Modify). scrcpy and Mediabunny
+    (MPL-2.0, with its source link).
 6.  **`packages/torq-cli/src/commands/sim.ts`**, **`src/args.ts`** (Modify). `--also`, `--then`, `--no-video`.
 7.  **`packages/torq-cli/test/{sim-packets,sim-record,sim-report,sim-extras,sim-logs}.test.ts`** (Create), with a
     recorded stream in **`test/fixtures/sim/`**: text from the app is escaped, the report asks for no outside address,
@@ -1271,6 +1290,6 @@ image is built from `packages/torq-cli` with `docker/sim/Dockerfile`; the page i
     after.
 *   **On a host with KVM** (Q2's machine, recorded in `PROVEN.md`): CUJ 5 and 6 with a real agent; S7's leftovers and
     S8's reach as repeatable tests; ten sessions in a row; a slot killed during a check; two viewers, one on a phone;
-    the first picture within 3 seconds.
+    the first picture within 3 seconds; S10 with a real connection.
 *   **Security review** of PRs 8, 9 and 11 by a reviewer who did not write them. No finding rated high stays open at
     PR 12.

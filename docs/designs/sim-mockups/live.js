@@ -60,13 +60,12 @@ const STEPS = [
   [38, 'Healthy', 'good'],
 ]
 const TAPS = [55, 66, 72, 89, 101, 118, 131]
-const watchers =
-  '<span class="watchers wide-only"><span class="faces" aria-hidden="true"><span>AK</span><span>JR</span></span><span class="small dim">2 people watching</span></span>'
+const watchers = '<span class="watchers wide-only"><span class="small dim">2 people watching</span></span>'
 const agentKeys = `<button class="b primary" data-go="you">${icon('hand')}Take over</button><button class="b icon wide-only" aria-label="Save a screenshot" title="Save a screenshot">${icon('camera')}</button>`
 const youKeys = `<button class="b primary" data-go="agent">${icon('undo-2')}Hand back</button><button class="b icon wide-only" aria-label="Save a screenshot" title="Save a screenshot">${icon('camera')}</button>`
 const seg = (label, all, on) =>
   `<div class="line"><span>${label}</span><span class="seg" role="group" aria-label="${label}">${all.map((name) => `<button aria-pressed="${name === on}">${name}</button>`).join('')}</span></div>`
-const controls = `<div class="keys"><div class="line"><span>Buttons</span><span class="row"><button class="b icon" aria-label="Back" title="Back">${icon('arrow-left')}</button><button class="b icon" aria-label="Home" title="Home">${icon('house')}</button><button class="b icon" aria-label="Rotate" title="Rotate">${icon('rotate-cw')}</button></span></div>${seg('Colours', ['Light', 'Dark'], 'Light')}${seg('Text', ['Default', 'Large', 'Largest'], 'Default')}${seg('Network', ['Normal', 'Slow', 'Offline'], 'Normal')}</div>`
+const controls = `<div class="keys"><div class="line"><span>Buttons</span><span class="row"><button class="b icon" aria-label="Back" title="Back">${icon('arrow-left')}</button><button class="b icon" aria-label="Home" title="Home">${icon('house')}</button><button class="b icon" aria-label="Rotate" title="Rotate">${icon('rotate-cw')}</button></span></div>${seg('Colours', ['Light', 'Dark'], 'Light')}${seg('Text', ['Default', 'Large', 'Largest'], 'Default')}${seg('Network', ['Normal', 'Offline'], 'Normal')}</div>`
 
 const STATES = {
   agent: {
@@ -215,13 +214,6 @@ const STATES = {
     who: [],
     length: 0,
     wide: 134,
-  },
-  waiting: {
-    alone: true,
-    strip: ['blank', 'blank', 'blank'],
-    title: 'Every sim is in use',
-    text: 'This check is next. The oldest session ends by 16:40 at the latest.',
-    action: '<button class="b">Stop waiting</button>',
   },
   ended: {
     alone: true,
