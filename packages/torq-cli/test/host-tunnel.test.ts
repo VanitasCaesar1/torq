@@ -123,6 +123,7 @@ function world(): World {
         (response) => response.ok,
         () => false,
       ),
+    listening: realTunnelDeps.listening,
     processStart: async (of) => made.table.get(of) ?? null,
     kill: (of) => {
       made.table.delete(of)
@@ -221,7 +222,7 @@ describe('a tunnel of one command', () => {
   test("is ssh with the design's arguments and the target after --", () => {
     expect(sshArgs('me@vps', 4000)).toEqual([
       ...['ssh', '-N', '-L', '127.0.0.1:4000:127.0.0.1:7788'],
-      ...['-o', 'ExitOnForwardFailure=yes', '-o', 'ServerAliveInterval=15', '--', 'me@vps'],
+      ...['-o', 'ExitOnForwardFailure=yes', '-o', 'ServerAliveInterval=15', '-o', 'LogLevel=ERROR', '--', 'me@vps'],
     ])
     expect(() => sshArgs('-oProxyCommand=x', 4000)).toThrow('not an SSH target')
   })
@@ -256,6 +257,22 @@ describe('a tunnel of one command', () => {
     on.deps.now = () => (time += 10_000)
     await expect(openTunnel(TARGET, {}, on.deps)).rejects.toThrow('no gate answered')
     expect(on.ssh.every((one) => !one.running)).toBe(true)
+  })
+
+  test('gives the gate 15 seconds once the port accepts a connection, and 120 while ssh signs in', async () => {
+    const on = world()
+    on.answers = false
+    let time = 0
+    on.deps.now = () => time
+    on.deps.sleep = async (ms) => void (time += ms)
+    await expect(openTunnel(TARGET, {}, on.deps)).rejects.toThrow('no gate answered')
+    expect(time).toBe(15_000)
+    expect(await realTunnelDeps.listening(await on.deps.freePort())).toBe(false)
+
+    time = 0
+    on.deps.listening = async () => false
+    await expect(openTunnel(TARGET, {}, on.deps)).rejects.toThrow('no gate answered')
+    expect(time).toBe(120_000)
   })
 })
 

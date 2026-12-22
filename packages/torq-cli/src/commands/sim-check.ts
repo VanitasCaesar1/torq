@@ -271,6 +271,9 @@ async function check(
   const checkout = await readProject(ctx, options)
   const { root } = checkout
 
+  // Before the builds, which take minutes. The folder is emptied later.
+  if (options.out !== undefined) await oldFiles(resolve(ctx.cwd, options.out))
+
   if (options.keep && ctx.env.GITHUB_ACTIONS === 'true')
     throw new CliError('--keep does not work in GitHub Actions, where the machine ends with the job. Use --then')
 
@@ -399,18 +402,29 @@ async function check(
 }
 
 /**
- * Makes the folder of the evidence, and empties one that a check used before, so it does not show that check's. Files
- * with the same names that no check wrote are a person's own.
+ * The files of an earlier check in the folder of the evidence. Files with the same names that no check wrote are a
+ * person's own, so such a folder is refused, and so is a file. Changes nothing.
  */
-async function clearFolder(out: string): Promise<void> {
-  await mkdir(out, { recursive: true })
-  const old = (await readdir(out)).filter((name) => OLD_FILES.test(name))
-  if (old.length === 0) return
+async function oldFiles(out: string): Promise<string[]> {
+  const names = await readdir(out).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return [] as string[]
+    if (error.code === 'ENOTDIR') throw new CliError(`--out: ${out} is a file. Name an empty or a new folder`)
+    throw error
+  })
+  const old = names.filter((name) => OLD_FILES.test(name))
+  if (old.length === 0) return old
   const before = await readFile(join(out, 'result.json'), 'utf8')
     .then((text) => JSON.parse(text) as Partial<SimResult & SimError>)
     .catch(() => null)
   if (before?.v !== 1 || (typeof before.id !== 'string' && before.error === undefined))
     throw new CliError(`--out: ${out} holds ${old.join(', ')}, which no check wrote. Name an empty or a new folder`)
+  return old
+}
+
+/** Makes the folder of the evidence, and empties one that a check used before, so it does not show that check's. */
+async function clearFolder(out: string): Promise<void> {
+  const old = await oldFiles(out)
+  await mkdir(out, { recursive: true })
   for (const name of old) await rm(join(out, name), { recursive: true, force: true })
 }
 
@@ -469,6 +483,8 @@ async function checkOnHost(
   const { clock } = deps.check
   const checkout = await readProject(ctx, options)
   const host = await findHost(checkout.root, name)
+  // Before the builds, which take minutes. The folder is emptied later.
+  if (options.out !== undefined) await oldFiles(resolve(ctx.cwd, options.out))
   // Before the builds, which take minutes: a host that can't be reached or speaks another protocol stops here.
   const connection = await connect(ctx, host, deps.host)
   try {
@@ -492,7 +508,8 @@ async function checkOnHost(
       deps.host,
     )
     if (session.result === null) throw new CliError(noResult(name, session))
-    const result = sessionResult(session)
+    // Under the name this checkout knows the host by, which the other commands take.
+    const result = sessionResult({ ...session, host: name })
     if (result.session !== null) result.session.watchUrl = watchUrl
     const said = result.update
     const sent = order.update as PackageOrder

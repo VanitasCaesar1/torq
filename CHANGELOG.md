@@ -6,6 +6,10 @@ What changed in each version of `torq-cli`, `nitro-ui-torq` and `react-native-to
 
 ## Unreleased
 
+### Fixed
+
+- CLI: `torq move` in a place without a terminal says how to give the account id or the key, instead of naming `torq login --token-stdin`
+
 ### Internal
 
 - CLI: the bundle builders return a hash of the app's code without the release id line and take a `prelude`, and `publish`'s manifest signing and asset upload can be called from another command (docs/designs/simulators.md)

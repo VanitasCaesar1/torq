@@ -4,7 +4,7 @@
 // by pid and start time, so a killed one is cleaned up and a reused pid is not mistaken for it.
 import { existsSync } from 'node:fs'
 import { readdir, readFile, rm } from 'node:fs/promises'
-import { createServer } from 'node:net'
+import { connect, createServer } from 'node:net'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { CliError, HttpError } from '../../errors'
@@ -18,6 +18,8 @@ type Env = Record<string, string | undefined>
 
 /** A person may have to type a passphrase. */
 const READY_MS = 120_000
+/** What the gate gets once the local port accepts a connection, which `ssh` does only after it has signed in. */
+const GATE_MS = 15_000
 const READY_POLL_MS = 200
 const KEEP_POLL_MS = 1000
 /** How often a tunnel that stays asks the gate, and how long it lives without an answer. */
@@ -44,6 +46,8 @@ export interface TunnelDeps {
   freePort: () => Promise<number>
   /** True when a gate answers at the address. */
   healthy: (url: string) => Promise<boolean>
+  /** True when the local port accepts a connection. */
+  listening: (port: number) => Promise<boolean>
   /** When the process started, in a form that differs for another process with the same pid. Null when it is gone. */
   processStart: (pid: number) => Promise<string | null>
   kill: (pid: number) => void
@@ -101,6 +105,15 @@ export const realTunnelDeps: TunnelDeps = {
       (response) => response.ok,
       () => false,
     ),
+  listening: (port) =>
+    new Promise((done) => {
+      const socket = connect(port, '127.0.0.1')
+      const settle = (accepted: boolean) => {
+        socket.destroy()
+        done(accepted)
+      }
+      socket.once('connect', () => settle(true)).once('error', () => settle(false))
+    }),
   processStart,
   kill: (pid) => {
     try {
@@ -126,6 +139,9 @@ export const sshArgs = (target: string, port: number, batch = false): string[] =
   'ExitOnForwardFailure=yes',
   '-o',
   'ServerAliveInterval=15',
+  // Without it `ssh` prints a line for each try while no gate listens. A login it refuses still shows.
+  '-o',
+  'LogLevel=ERROR',
   ...(batch ? ['-o', 'BatchMode=yes'] : []),
   '--',
   checkTarget(target),
@@ -176,13 +192,18 @@ export async function openTunnel(target: string, env: Env, deps: TunnelDeps = re
   const ensure = async () => {
     if (ssh !== null && ssh.exit === null) return
     const started = (ssh = startSsh(target, port, env, deps))
-    const until = deps.now() + READY_MS
+    let until = deps.now() + READY_MS
+    let signedIn = false
     for (;;) {
       if (started.exit !== null)
         throw new CliError(`ssh to ${target} ended (exit ${started.exit}). Check that \`ssh ${target}\` works`)
       // Anything on the port that answers counts, though `ssh` may still be signing in. That is accepted: another account
       // on the developer's own machine would have to take the port in the moment before `ssh` binds it.
       if (await deps.healthy(url)) return
+      if (!signedIn && (await deps.listening(port))) {
+        signedIn = true
+        until = Math.min(until, deps.now() + GATE_MS)
+      }
       if (deps.now() >= until) {
         end()
         throw new CliError(

@@ -135,7 +135,8 @@ export async function torq(
       err: (line) => err.push(line),
       fetch: globalThis.fetch,
       readStdin: () => Promise.reject(new Error('no stdin')),
-      readSecret: () => (secret === undefined ? Promise.reject(new Error('no prompt')) : Promise.resolve(secret)),
+      readSecret: (_, instead) =>
+        secret === undefined ? Promise.reject(new Error(`no prompt. ${instead}`)) : Promise.resolve(secret),
     },
     deps,
   )

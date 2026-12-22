@@ -90,7 +90,7 @@ torq sim doctor --host vps
 
 `doctor --host` says whether the host can run a sim, and exits 0 when it can and 1 when not. Right after a start the sim may still be `booting`. A check waits for it.
 
-`torq sim-host list` shows the hosts this checkout knows. `torq sim-host remove vps` forgets one.
+`torq sim-host list` shows the hosts this checkout knows. `torq sim-host remove vps` forgets one. Its token still works, so [revoke it](#tokens) first.
 
 ## Reach the host
 
@@ -252,7 +252,7 @@ The host reads these from `.env` in its folder on the server. After a change, ru
 | `SIM_BLOCK` | the server's address, once added | More IPv4 addresses or ranges the app can't reach, with commas between them. |
 | `SIM_DNS` | `1.1.1.1` | The DNS server of the sim. |
 | `SIM_ORIGIN`, `SIM_DOMAIN` | from `init` | The host's `https` address. |
-| `SIM_NAME` | `vps` | The host's name in results. |
+| `SIM_NAME` | `vps` | The host's name on the live page. Results and commands use the name you saved the host under. |
 
 `init` also writes `TORQ_SIM_VERSION`, the image to run, and `SIM_SECRET_1`, which the two containers share.
 
