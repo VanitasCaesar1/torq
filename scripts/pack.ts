@@ -43,6 +43,7 @@ const MUST_HAVE: Record<string, string[]> = {
     'package/src/index.ts',
     'package/src/specs/Torq.nitro.ts',
     'package/src/core/launch.ts',
+    'package/android/src/main/res/values/torq_restart.xml',
     'package/scripts/torq-binary.mjs',
     'package/scripts/ExpoConfigLoader.js',
     'package/nitrogen/generated/shared/c++/HybridTorqSpec.hpp',

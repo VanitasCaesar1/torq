@@ -244,7 +244,7 @@ import * as Sentry from '@sentry/react-native'
 
 ## The Android restart
 
-`Torq.reload()` restarts the app, because React Native cannot swap its bundle in a running process. `TorqRestartActivity` runs in a process of its own (`:torq_restart`): it ends the app's process, starts the app's launch intent and finishes. `MainApplication.onCreate` runs in that process too, as in any process of the app, so skip your SDK setup and analytics there:
+`Torq.reload()` restarts the app, because React Native cannot swap its bundle in a running process. `TorqRestartActivity` runs in a process of its own (`:torq_restart`): it ends the app's process, starts the app's launch intent and closes once the app is in front. It shows an empty page in your app's background and has a task of its own, which recent apps does not show. To your app's services a restart is the same as the user swiping the app away: `stopWithTask` services stop, and others get `onTaskRemoved`. While the user has pinned the app to the screen, Torq does not restart it: `Torq.reload()` returns `false`, and a rollback ends the app. On a kiosk device, call `startLockTask()` in your activity's `onResume`, not only once: on Android 7.0 to 8.0 a restart ends the lock, and later versions keep it. `MainApplication.onCreate` runs in that process too, as in any process of the app, and the process stays for some 15 seconds. So skip your SDK setup and analytics there:
 
 ```kotlin
 override fun onCreate() {

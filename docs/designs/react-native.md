@@ -852,12 +852,48 @@ evaluates) are caught only by the next launch's `not_marked`.
 
 #### Reload (R8)
 
-HybridTorq's `reload()` starts `TorqRestartActivity`, which runs in a process of its own, with the app's launch intent
-and the current pid; it kills that pid, starts the launch intent, and finishes. This is the pattern of hot-updater's
-`HotUpdaterRestartActivity` (MIT) and Jake Wharton's ProcessPhoenix (Apache-2.0). The restart is a cold start:
-`beginLaunch` runs, and a staged update applies. `TorqRestartActivity`'s process runs `MainApplication.onCreate` like
-any process; `Torq.isRestartProcess(context)` tells the app so it can skip its SDK setup and analytics there, as
-ProcessPhoenix's `isPhoenixProcess` does, and the docs show it.
+HybridTorq's `reload()` starts `TorqRestartActivity`, which runs in a process of its own, with the app's launch intent,
+the current pid and the id of the app's task. The pattern is hot-updater's `HotUpdaterRestartActivity` (MIT) and Jake
+Wharton's ProcessPhoenix (Apache-2.0). The restart is a cold start: `beginLaunch` runs, and a staged update applies.
+`TorqRestartActivity`'s process runs `MainApplication.onCreate` like any process; `Torq.isRestartProcess(context)` tells
+the app so it can skip its SDK setup and analytics there, as ProcessPhoenix's `isPhoenixProcess` does, and the docs show
+it.
+
+The restart activity has a task of its own (`taskAffinity=""`, `NEW_TASK | MULTIPLE_TASK`). It shows the app's window
+background, with no splash screen of its own and no page animation, so the user sees an empty page and then the app. It
+keeps the screen's rotation (`screenOrientation="locked"`): an app with one orientation would otherwise turn twice. In
+this order it:
+
+1.  removes the app's old task and kills the pid;
+2.  waits until Android no longer lists that process, in two looks in a row, and until it is itself in front (after
+    3 seconds it goes on anyway);
+3.  starts the launch intent, once;
+4.  closes when the app covers it, or 10 seconds after the start.
+
+So the screen is not without an activity while the app restarts, and the app does not start in a task that is being
+emptied. Up to 0.6.2 both happened: the restart activity shared the app's task, cleared it and finished at once. While
+the app was still opening, a transition of the home screen could take that in and send the area of all apps to the
+back, and the restarted app's window stayed black until the user closed the app (seen on emulators with Android 15).
+The decisions are in `TorqRestartSteps`, which the JVM tests. The two processes overlap for a moment, so
+`TorqRestartProvider` gives WebView a folder of its own in the restart's process: Android stops a process that opens
+WebView on a folder another process holds.
+
+Two cases differ. On a kiosk device (lock task mode) the restart activity stays in the app's own task, because Android
+ends the lock when the first locked task is removed. Android refuses to close the last activity of that task as well, so
+a page that has to stay starts the app each time the page is in front; otherwise a screen that went off in the middle of
+a restart would leave the kiosk on an empty page. On Android 7.0 to 8.0 the lock ends all the same: starting the app
+clears that task, and before 8.1 Android then drops its lock. An app that calls `startLockTask()` in `onResume` is
+locked again within half a second (4 of 4 restarts each on 7.0 and 8.0, with no home screen between), so the docs ask
+for that. Keeping the lock there would leave a page under the app after each restart.
+
+While the user has pinned the app to the screen, Android refuses any new task without an error, so `reload()` returns
+`false` there and a rollback ends the process.
+
+Removing the old task counts as the user swiping the app away: `stopWithTask` services stop and others get
+`onTaskRemoved`. The kill already ended them, and only Android's own restart of a sticky service differs.
+
+Android can refuse the start without throwing. After a rollback the old process therefore ends itself after 10 seconds,
+if nothing has ended it: the failed update does not run on.
 
 A rollback restarts only after the failure is saved, and only into the foreground:
 
@@ -2468,8 +2504,8 @@ Commit subject `React Native: the Android module`.
       }
     }
     ```
-*   `packages/react-native-torq/android/src/main/AndroidManifest.xml` (Create): `TorqRestartActivity` with
-    `android:process=":torq_restart"`; `TorqInitProvider` with `android:exported="false"` and authority
+*   `packages/react-native-torq/android/src/main/AndroidManifest.xml` (Create): `TorqRestartActivity` and
+    `TorqRestartProvider` with `android:process=":torq_restart"`; `TorqInitProvider` with `android:exported="false"` and authority
     `${applicationId}.torq-init`.
 *   `packages/react-native-torq/package.json` (Modify): `files` gains `android/src`, `android/build.gradle`,
     `android/CMakeLists.txt`. UA PR 3 adds `android/torq-assets.gradle` here and in `MUST_HAVE`, with the file.

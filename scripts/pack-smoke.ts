@@ -856,7 +856,7 @@ async function reactNativeAndroidBuild(expo: boolean): Promise<void> {
     binary.framework === 'react-native' && binary.platform === 'android' && /^[0-9a-f]{64}$/.test(binary.frameworkId),
     'torq-binary.json names a react-native android build with a framework id',
   )
-  // The merged manifest keeps the launch gate's provider and the restart activity in their own process.
+  // The merged manifest keeps the launch gate's provider, and the restart activity and its provider in their process.
   const manifest = (
     await Array.fromAsync(
       new Bun.Glob('android/app/build/intermediates/merged_manifests/release/**/AndroidManifest.xml').scan(APP),
@@ -865,8 +865,10 @@ async function reactNativeAndroidBuild(expo: boolean): Promise<void> {
   assert(manifest, 'the merged release manifest exists')
   const merged = await readFile(join(APP, manifest), 'utf8')
   assert(
-    merged.includes('TorqInitProvider') && merged.includes(':torq_restart'),
-    'the merged manifest has the provider and the restart process',
+    ['TorqInitProvider', 'TorqRestartActivity', 'TorqRestartProvider', ':torq_restart'].every((name) =>
+      merged.includes(name),
+    ),
+    'the merged manifest has both providers and the restart process',
   )
   assert(
     merged.includes('com.margelo.nitro.torq.TorqMessagingService') === NOTIFICATIONS,
