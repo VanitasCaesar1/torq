@@ -433,7 +433,6 @@ export async function startEmulator(options: StartOptions, deps: EmulatorDeps = 
       await saveRecord(env, record)
     }
     await waitForBoot(record.serial, child, adb, logFile, deps)
-    await quietBluetooth(adb, record.serial)
     const bootSeconds = Math.round((deps.now() - began) / 1000)
     say(`Android started in ${bootSeconds} s`)
     const running = record
