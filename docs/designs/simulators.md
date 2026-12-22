@@ -405,6 +405,22 @@ errors it goes on to report, such as a rejected promise, fail nothing.
 emulator, and the settings the check changed, so that the next check on it, from any project, puts them back after one
 that was killed. Ctrl-C counts as that: there is no clean-up of its own.
 
+**An emulator of another container or sandbox.** One that shares the home folder shares the records of the running
+emulators, but not the processes they name, which look gone from there. So a record says whose pids it holds, by the
+name of its pid namespace, and a Torq in another namespace:
+
+*   never stops that emulator, and leaves its record and folder alone. `sim list` shows it and says that whether it
+    runs can't be seen from here. `sim stop <serial>` refuses and says where to stop it, and `stop local` names it and
+    passes it by.
+*   counts its port as taken, whether the network is shared or not. A listener shows only on a shared network, and one
+    `adb` server tells emulators apart by their port alone. The cost on a network of its own is one of 16 ports.
+*   removes the record and the folder, and stops nothing, once nothing wrote to either for 3 days. Android writes to
+    its disk all the time, so a kept emulator stays for as long as it runs. A container that starts again has a new
+    namespace, so what a killed check left in it goes after those 3 days, not at the next check.
+
+A record of an older Torq names no namespace. On the machine itself it counts as the machine's. In a container it is
+the container's when one of its two processes is found there, and foreign otherwise.
+
 The loop needs no special case for how an app takes its updates:
 
 | App | Launch 1 | Launch 2 | Launch 3 |
@@ -1199,7 +1215,8 @@ All under **`packages/torq-cli/src/sim/`** (Create) unless a path says otherwise
 1.  **`packages/torq-cli/src/sim/sdk/{pins,install,avd}.ts`** (Create). URLs, sizes and hashes; licence, download,
     check and unpack; the two configuration files. Spike A supplies the exact values.
 2.  **`packages/torq-cli/src/sim/emulator.ts`** (Create). Start, wait for boot, watch, stop, delete its folder. A
-    session record removes what a killed run left, and lets `--keep` and `stop local` find the emulator.
+    session record removes what a killed run left, and lets `--keep` and `stop local` find the emulator. It names the
+    pid namespace it was made in, so that another container or sandbox leaves it alone ("The steps of a check").
 3.  **`packages/torq-cli/src/sim/doctor.ts`** (Create).
 4.  **`packages/torq-cli/src/commands/sim.ts`**, **`src/args.ts`** (Modify). `setup`, `doctor`, `list`, `stop`,
     `check` without `--serial`, `--keep`.
