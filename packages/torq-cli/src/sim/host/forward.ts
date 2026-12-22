@@ -3,10 +3,10 @@
 // open. So another account on the machine can neither take the port nor answer in the gate's place, also while `ssh`
 // signs in, ends or starts again.
 import type { EventEmitter } from 'node:events'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmdirSync, rmSync } from 'node:fs'
 import { connect, createServer, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 
 /** The most bytes of a unix socket's path: `sun_path` holds 104 on macOS and 108 on Linux, with the closing zero. */
 const PATH_BYTES = process.platform === 'linux' ? 107 : 103
@@ -22,6 +22,17 @@ export function socketFolder(base: string = tmpdir()): { folder: string; socket:
     /^[\w/.+-]+$/.test(base) && Buffer.byteLength(join(base, 'torq-XXXXXX', 's')) <= PATH_BYTES ? base : '/tmp'
   const folder = mkdtempSync(join(fits, 'torq-'))
   return { folder, socket: join(folder, 's'), remove: () => rmSync(folder, { recursive: true, force: true }) }
+}
+
+/** Removes a folder that `socketFolder` made for a process that was killed. Its name comes from a file. */
+export function removeSocketFolder(folder: string): void {
+  if (!/^torq-[A-Za-z0-9]{6}$/.test(basename(folder))) return
+  try {
+    rmSync(join(folder, 's'), { force: true })
+    rmdirSync(folder)
+  } catch {
+    // It is gone, or holds something that is not Torq's.
+  }
 }
 
 /** True when something accepts connections on the socket: for `ssh`'s, once it has signed in. */

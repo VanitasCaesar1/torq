@@ -1060,12 +1060,14 @@ Requests to `127.0.0.1` go past the proxy that `http_proxy` names, which would r
 `torq sim open`, `torq sim agent` and `torq sim check --keep` need the tunnel after they return, and an agent can't
 use a command that never ends. So on an SSH host they leave one behind: a process of Torq's own that holds the `ssh`,
 one per host, with a record in `.torq/sim/tunnels/`. When a laptop slept or changed its network, it starts `ssh` again
-behind the same port, so the open page and the agent's address stay right. A command hands out an address once the gate
+behind the same port, so the open page and the agent's address stay right. An `ssh` that has not signed in after 2
+minutes is ended and started again: one that lost its network meanwhile would wait for good. A command hands out an address once the gate
 answers through it. It asks the gate every minute and ends when every session this checkout started or opened there has
-ended, or 2 hours after the gate last answered. The port is free again only when the process has ended, also when it was
+ended, or 2 hours after the gate last answered. The time a machine was asleep does not count. It asks with the token
+the checkout has at that moment, so adding the host again does not end it. The port is free again only when the process has ended, also when it was
 killed. `torq sim
 list` shows it, and `torq sim stop` ends it with the last session. The records work like the emulator's in
-`sim/emulator.ts`, so a killed one is cleaned up by the next command. Commands
+`sim/emulator.ts`, so a killed one is cleaned up by the next command, with its `ssh` and the socket's folder. Commands
 and the process change a record only under its lock, `.torq/sim/tunnels/<host>.lock`, so none loses a session that
 another adds. The lock names its holder by pid and start time, and that of a killed one is taken away. A command that
 does not get the lock in about 5 seconds says so.
@@ -1172,7 +1174,7 @@ evidence has no video until pull request 9 adds the recorder.
     *   `host-firewall.test.ts`: the IPv4 ranges equal those of `guard.ts`, and IPv6 is refused.
     *   `host-check.test.ts`: a whole check against a slot with a simulated sim, and an order without an update.
     *   `host-tunnel.test.ts`, with a stand-in for `ssh`: one for each host, started again on the same port, ended
-        with the last session, cleaned up after a kill.
+        with the last session, cleaned up after a kill, after hours of sleep, with a new token, an `ssh` that hangs.
     *   `host-lock.test.ts`, `open-link.test.ts`, `proxy.test.ts`: the lock on a tunnel's record, a link that no
         process has as an argument, and `127.0.0.1` past a proxy.
     *   `out-secret.test.ts`: only the commands on its list print a token.
