@@ -9,6 +9,7 @@ import { createToken, listTokens, revokeToken, stillGood, tokenById, type Caller
 import { openDatabase } from './db'
 import { openEvidence } from './evidence'
 import { openFiles, type FileLimits } from './files'
+import { openAgentRoutes } from './agent'
 import { handler } from './http'
 import { openLinks } from './links'
 import { openLive, type Live, type LiveData } from './live'
@@ -91,11 +92,13 @@ export async function startGate(options: GateOptions): Promise<Gate> {
   slots = options.slots.map((spec) =>
     openSlot(spec, { now, log, used, reconnectMs: options.reconnectMs ?? 1000, events: sessions.events }),
   )
+  const agents = openAgentRoutes({ db, sessions, now, random, secrets: options.slots.map((slot) => slot.secret) })
   const timer = setInterval(() => {
     try {
       sessions.tick()
       live.tick()
       links.sweep()
+      agents.tick()
     } catch (error) {
       log(`The gate's tick failed: ${error instanceof Error ? error.message : String(error)}`)
     }
@@ -126,6 +129,7 @@ export async function startGate(options: GateOptions): Promise<Gate> {
         emulator,
         freeBytes,
         log,
+        agents,
       },
     }),
     websocket: live.handlers,

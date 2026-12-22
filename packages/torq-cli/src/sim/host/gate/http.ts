@@ -15,6 +15,8 @@ import {
   type HostInfo,
   type Link,
 } from '../protocol'
+import type { openAgentRoutes } from './agent'
+import { AGENT_BODY_BYTES, readLimited } from './agent-commands'
 import { hostAllowed, isSecure, notFound, originAllowed, Refusal, tokenOf, type Caller, type Token } from './auth'
 import type { Evidence } from './evidence'
 import type { Files } from './files'
@@ -38,6 +40,8 @@ export interface Routes {
   version: string
   emulator: string
   freeBytes: () => number
+  /** The routes of agent-device. */
+  agents: ReturnType<typeof openAgentRoutes>
   log: (line: string) => void
 }
 
@@ -69,7 +73,8 @@ async function readBody<T>(request: Request, parse: (value: unknown) => T): Prom
 }
 
 const SESSION_ROUTE =
-  /^\/v1\/sessions\/([0-9a-z]{4})(?:\/(live|files|picture|report|links|shots)(?:\/([A-Za-z0-9./-]{1,100}))?)?$/
+  /^\/v1\/sessions\/([0-9a-z]{4})(?:\/(live|files|picture|report|links|shots|agent)(?:\/([A-Za-z0-9./-]{1,100}))?)?$/
+const AGENT_DEVICE_ROUTE = /^\/v1\/sessions\/([0-9a-z]{4})\/agent-device\/(.{1,500})$/
 /** How long a report's address works. */
 const REPORT_MS = 3600_000
 
@@ -85,7 +90,7 @@ function cookieOf(request: Request, name: string): string | null {
 }
 
 export function handler(routes: Routes): (request: Request, server: Server<LiveData>) => Promise<Response | undefined> {
-  const { db, files, evidence, sessions, links, live, origin, now } = routes
+  const { db, files, evidence, sessions, links, live, agents, origin, now } = routes
   /** The reports that have an address now, by the secret in it. */
   const reports = new Map<string, { session: string; until: number }>()
 
@@ -162,6 +167,11 @@ export function handler(routes: Routes): (request: Request, server: Server<LiveD
       return evidence.serve(id, `check/shots/${name}.png`, null)
     }
     if (name !== undefined) throw notFound()
+    if (rest === 'agent' && method === 'POST') {
+      // A page never gets a token.
+      if (caller.kind === 'view') throw no
+      return agents.access(caller.token, sessions.get(caller, id), base)
+    }
     if (rest === 'picture' && method === 'GET') return sessions.picture(id)
     if (rest === 'report' && method === 'POST') {
       if (!opens) throw no
@@ -216,6 +226,30 @@ export function handler(routes: Routes): (request: Request, server: Server<LiveD
     }
 
     const authorization = request.headers.get('authorization')
+    const [, agentSession, agentPath] = AGENT_DEVICE_ROUTE.exec(pathname) ?? []
+    if (agentSession !== undefined) {
+      /** A token in a header, and nothing else: no cookie, and no token in a body. */
+      const allowed = () => {
+        const token = tokenOf(db, authorization, now())
+        if (token === null)
+          throw new Refusal(401, 'not_signed_in', 'This needs a token that is known and has not ended')
+        // A `session` token was made for one session. To it no other exists.
+        if (token.kind === 'session' && token.session !== agentSession) throw notFound()
+        const caller: Caller =
+          token.kind === 'session'
+            ? // It was made for this session, which whoever asked for it could see.
+              { kind: 'token', token: { ...token, kind: 'person' } }
+            : { kind: 'token', token }
+        return { token: token.id, session: sessions.get(caller, agentSession) }
+      }
+      allowed()
+      const body = method === 'POST' ? await readLimited(request.body, AGENT_BODY_BYTES) : new Uint8Array()
+      // Commands can be long and quiet. Only now: a body that is held back keeps the server's limit.
+      server.timeout(request, 0)
+      // Asked again: the token or the session may have ended while the body came.
+      const { token, session } = allowed()
+      return agents.route(request, token, session, agentPath as string, body)
+    }
     const token = tokenOf(db, authorization, now())
     const [, id, rest, name] = SESSION_ROUTE.exec(pathname) ?? []
     let caller: Caller | null = token === null ? null : { kind: 'token', token }
@@ -238,7 +272,7 @@ export function handler(routes: Routes): (request: Request, server: Server<LiveD
       throw new Refusal(400, 'bad_request', 'This route is a WebSocket')
     }
     if (caller === null) throw new Refusal(401, 'not_signed_in', 'This needs a token that is known and has not ended')
-    // A session token is for agent-device's routes only, of which this gate has none.
+    // A session token is for agent-device's routes only, which were looked at above.
     if (caller.kind === 'token' && caller.token.kind === 'session')
       throw new Refusal(403, 'not_allowed', 'This token is not for this')
     if (id === undefined) {

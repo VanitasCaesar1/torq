@@ -92,6 +92,7 @@ async function box(app: Partial<FakeApp>) {
       files: { bunFile: 'unused', migrationsDir: join(SERVER, 'migrations'), assetsDir: SERVER },
       startServer,
       startVideo: recorded().start,
+      startDaemon: () => Promise.reject(new Error('no agent-device here')),
       clock: sim.clock,
       log: (line) => made.lines.push(line),
     })

@@ -50,9 +50,11 @@
     "prepublishOnly": "echo 'Publish the tarball made by `bun run pack` (see RELEASING.md), not this directory.' && exit 1"
   },
   "devDependencies": {
+    "@agent-device/proxy": "0.22.8",
     "@expo/fingerprint": "0.22.0",
     "@jridgewell/remapping": "2.3.5",
     "@jridgewell/trace-mapping": "0.3.31",
+    "agent-device": "0.22.8",
     "liquidjs": "10.31.0",
     "mediabunny": "1.66.8",
     "torq-protocol": "workspace:*",
