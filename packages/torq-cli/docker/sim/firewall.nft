@@ -1,0 +1,32 @@
+# What a slot's processes may open (docs/designs/sim-host.md, "The firewall"). The emulator's user reaches public IPv4
+# addresses only: the refused ranges are those of packages/torq-server/src/adapters/guard.ts, and `SIM_BLOCK` adds its
+# own. IPv6 is refused altogether. The slot's own user reaches loopback only, and nobody else opens anything.
+table inet slot
+flush table inet slot
+table inet slot {
+  set private4 {
+    type ipv4_addr; flags interval;
+    elements = { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.0.0.0/24,
+      192.0.2.0/24, 192.88.99.0/24, 192.168.0.0/16, 198.18.0.0/15, 198.51.100.0/24, 203.0.113.0/24, 224.0.0.0/4,
+      240.0.0.0/4 }
+  }
+  # Filled by start.sh from SIM_BLOCK. A set of its own, since an entry may lie inside a range above.
+  set blocked4 {
+    type ipv4_addr; flags interval; auto-merge;
+  }
+  chain emulator {
+    ct state established,related accept
+    ip daddr @private4 counter reject
+    ip daddr @blocked4 counter reject
+    meta nfproto ipv6 counter reject
+    accept
+  }
+  chain output {
+    type filter hook output priority filter; policy drop;
+    ct state established,related accept
+    meta skuid 2001 jump emulator
+    meta skuid 2002 ip daddr 127.0.0.1 accept
+    meta skuid 2002 ip6 daddr ::1 accept
+    counter reject
+  }
+}

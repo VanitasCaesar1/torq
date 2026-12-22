@@ -4,11 +4,34 @@
 /** Values shorter than this are not masked: they would hit ordinary words. */
 const MIN_LENGTH = 6
 const MASK = '***'
-const PEM_BLOCK = /-----BEGIN [^-\n]+-----[\s\S]*?-----END [^-\n]+-----/g
+const PEM_BEGIN = /-----BEGIN [^-\n]+-----/g
+const PEM_END = /-----END [^-\n]+-----/g
 const PEM_MARKER = /-----(?:BEGIN|END) [^-\n]*PRIVATE KEY-----/g
 /** Torq's own tokens, and any bearer token: an app's log can hold one that nobody told Torq about. */
 const TORQ_TOKEN = /\btorq_(?:pat|svc)_[A-Za-z0-9_-]{6,}/g
+/** A sim host's token. Its whole length, so `torq_sim_network`, a file of the sim build, stays readable. */
+const SIM_TOKEN = /\btorq_sim_[A-Za-z0-9_-]{43,}/g
 const BEARER = /\b(Bearer\s+)[A-Za-z0-9._~+/-]{8,}=*/gi
+
+/**
+ * Each PEM block as `***`, in one pass. One expression for a whole block takes time with the square of the number of
+ * BEGIN lines that have no END, and an app's log or a slot's crash record may hold a great many.
+ */
+function maskBlocks(text: string): string {
+  let result = ''
+  let from = 0
+  for (;;) {
+    PEM_BEGIN.lastIndex = from
+    const begin = PEM_BEGIN.exec(text)
+    if (begin === null) break
+    PEM_END.lastIndex = PEM_BEGIN.lastIndex
+    // With no END after this BEGIN there is none after a later one either.
+    if (PEM_END.exec(text) === null) break
+    result += text.slice(from, begin.index) + MASK
+    from = PEM_END.lastIndex
+  }
+  return result + text.slice(from)
+}
 
 export interface Masker {
   /** Remembers a secret value. A multi-line value is remembered line by line too, and so is its JSON-escaped form. */
@@ -49,10 +72,10 @@ export function createMasker(env: Record<string, string | undefined>, announce: 
     mask(text) {
       let result = text
       for (const value of ordered) result = result.replaceAll(value, MASK)
-      return result
-        .replace(PEM_BLOCK, MASK)
+      return maskBlocks(result)
         .replace(PEM_MARKER, MASK)
         .replace(TORQ_TOKEN, MASK)
+        .replace(SIM_TOKEN, MASK)
         .replace(BEARER, `$1${MASK}`)
     },
   }
