@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import type { Input } from '../src/sim/host/protocol'
 import { SlotInput, type Target } from '../src/sim/host/slot/input'
+import { PastePreview } from '../src/sim/host/slot/preview'
 import { FakeAndroid } from './sim-android-fake'
 
 function made() {
@@ -350,5 +351,97 @@ describe('what waits and is not sent', () => {
     input.close()
     android.pass(10_000)
     expect(written.length).toBe(1)
+  })
+})
+
+describe('what Android shows of a paste', () => {
+  /** A slot whose commands on the sim take `ms`, with what was shown and hidden, and pasted, in its order. */
+  function shown(ms: number, works = true) {
+    const android = new FakeAndroid()
+    const did: string[] = []
+    const log: string[] = []
+    const run = (command: string): Promise<boolean> => {
+      did.push(command.includes('ignore') ? 'hide' : command.includes('allow') ? 'show' : command)
+      return new Promise((done) => android.timers.after(ms, () => done(works)))
+    }
+    const write = (message: Uint8Array): void => {
+      if (message[0] !== 8) did.push(message[0] === 9 ? 'paste' : message[0] === 1 ? 'type' : 'other')
+      android.write(message)
+    }
+    const input = new SlotInput((): Target => ({ width: 100, height: 200, write }), {
+      timers: android.timers,
+      preview: new PastePreview(run, android.timers, (line) => log.push(line)),
+    })
+    android.onAnswer = (answer) => input.answered(answer)
+    /** In small steps, because what a command is waited for with runs between two timers. */
+    const pass = async (all: number): Promise<void> => {
+      for (let at = 0; at < all; at += 50) {
+        android.pass(50)
+        for (let turn = 0; turn < 10; turn++) await Promise.resolve()
+      }
+    }
+    return { android, input, did, log, pass, text: (text: string) => input.apply({ t: 'text', text }) }
+  }
+
+  test('is hidden before a paste goes, stays so for the next ones, and comes back 3 seconds after', async () => {
+    const { android, did, pass, text } = shown(200)
+    text('é')
+    text('ü')
+    await pass(100)
+    expect(did).toEqual(['hide'])
+    await pass(3000)
+    text('ö')
+    await pass(2000)
+    expect(did).toEqual(['hide', 'paste', 'paste'])
+    await pass(4000)
+    expect(did).toEqual(['hide', 'paste', 'paste', 'show'])
+    expect(android.field).toBe('éüö')
+    text('ä')
+    await pass(8000)
+    expect(did.slice(4)).toEqual(['hide', 'paste', 'show'])
+  })
+
+  test('is left alone by text that is typed', async () => {
+    const { did, pass, text } = shown(200)
+    text('abc')
+    await pass(5000)
+    expect(did).toEqual(['type'])
+  })
+
+  test('a paste that waits for it is dropped with the rest when control changes hands', async () => {
+    const { android, input, did, pass, text } = shown(200)
+    text('secré')
+    input.lift()
+    text('ü')
+    await pass(8000)
+    expect(android.pasted).toEqual(['ü'])
+    expect(did).toEqual(['hide', 'paste', 'show'])
+  })
+
+  test('a stream that starts again while it is being hidden lets nobody pass', async () => {
+    const { android, input, did, pass, text } = shown(200)
+    text('é')
+    input.restarted()
+    text('ü')
+    text('ö')
+    await pass(8000)
+    expect(android.field).toBe('üö')
+    expect(did).toEqual(['hide', 'paste', 'show'])
+  })
+
+  test('that can not be hidden holds no paste up, and is said in the log', async () => {
+    const { android, log, pass, text } = shown(200, false)
+    text('é')
+    await pass(2000)
+    expect(android.field).toBe('é')
+    expect(log).toEqual(['Android may show what is pasted: the sim did not take the command'])
+  })
+
+  test('nothing is pasted once it is closed', async () => {
+    const { input, did, pass, text } = shown(200)
+    text('é')
+    input.close()
+    await pass(8000)
+    expect(did).toEqual(['hide'])
   })
 })

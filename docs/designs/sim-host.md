@@ -704,6 +704,14 @@ above, it passes over the text that comes back and keeps none of it: only that a
 `clipboard` command is refused. What was pasted does stay in the sim's clipboard until something else replaces it or the
 sim is gone: an app can read it, and whoever drives next can paste it.
 
+Since Android 13 a clipboard that was set shows on the screen: in a corner for some seconds, over the app and with its
+text when no keyboard is up, and as a line when the app reads it. Google's keyboard offers the text above its keys. That
+would put a pasted password into the recording. Android has a mark for a clipboard that is not to be shown
+(`com.android.systemui.SUPPRESS_CLIPBOARD_OVERLAY`), but scrcpy does not set it. So before a paste the slot takes the
+right to read the clipboard from `com.android.systemui` and from the keyboard, and turns the line off. 3 seconds after
+the last paste it puts these back, except for the keyboard, which looks at the clipboard again whenever it comes up.
+What the app copies by itself at any other time is shown as on a phone.
+
 The settings go through `adb`, with the names `sim/adb.ts` already has. An agent may change the same four through
 agent-device's `settings`:
 
