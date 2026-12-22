@@ -594,6 +594,14 @@ describe('the evidence', () => {
     expect(on.installs).toBe(0)
   })
 
+  test('--out that can not be used is refused before the builds', async () => {
+    const p = await project()
+    writeFileSync(join(p.root, 'taken'), 'mine')
+    const ran = await check(p, sim(), ['--out', join(p.root, 'taken')])
+    expect((ran.result as unknown as SimError).error.message).toContain('taken is a file')
+    expect(ran.err).not.toContain('Building the update')
+  })
+
   test('a check that ends in an error leaves a result that allows nothing, and a folder to use again', async () => {
     const p = await project()
     const other = sim({}, (made) => (made.app.applicationId = 'dev.example.other'))

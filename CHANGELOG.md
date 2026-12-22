@@ -18,6 +18,10 @@ Sims. `torq sim check` tries your update on a real Android build before any user
 - CLI: `torq sim open` opens the live page of a sim on a host, where you see the screen as it moves and can take over, and `torq sim share` prints a link with which others can watch
 - CLI: `torq sim agent` lets an AI agent use a sim on a host with agent-device: it prints a token for that one session and what to run with it, as commands and as an MCP entry. A person can take over at any time. See [Sims for agents](https://torq.vestapowered.in/docs/sims-for-agents/)
 
+### Fixed
+
+- CLI: `torq move` in a place without a terminal says how to give the account id or the key, instead of naming `torq login --token-stdin`
+
 ### Internal
 
 - CLI: the bundle builders return a hash of the app's code without the release id line and take a `prelude`, and `publish`'s manifest signing and asset upload can be called from another command

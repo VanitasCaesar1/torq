@@ -23,6 +23,7 @@ import { project, torq, world } from './host-cli-helpers'
 import {
   fakeSlot,
   ordered,
+  rawRequest,
   settle,
   testGate,
   until,
@@ -379,6 +380,16 @@ describe('what is refused', () => {
     expect(daemon.calls).toHaveLength(0)
   })
 
+  test('a screenshot that would change the sim, so a read stays one', async () => {
+    const shot = (flags: Record<string, unknown>) => run(token, 'screenshot', [SHOT], { flags })
+    expect((await shot({ screenshotNormalizeStatusBar: true })).status).toBe(403)
+    expect((await shot({ screenshotNoStabilize: false })).status).toBe(403)
+    expect(daemon.calls).toHaveLength(0)
+    expect((await shot({ screenshotNoStabilize: true })).status).toBe(200)
+    // Set to false it asks for nothing.
+    expect((await shot({ screenshotNormalizeStatusBar: false })).status).toBe(200)
+  })
+
   test('routes that are not agent-device commands or what they left', async () => {
     expect((await gate.call(route('upload'), token, { method: 'POST', body: 'x' })).status).toBe(404)
     expect((await gate.call(route('rpc'), token)).status).toBe(404)
@@ -519,7 +530,11 @@ describe('torq sim agent', () => {
     const ran = await torq(p.root, ['sim', 'agent', `vps/${id}`], world())
     expect(ran.code).toBe(0)
     const token = /torq_sim_[\w-]{43}/.exec(ran.out)?.[0] as string
-    expect(ran.out).toContain(`The agent can use sim vps/${id}`)
+    expect(ran.out).toMatch(
+      new RegExp(
+        `The agent can use sim vps/${id}\\. As things stand it ends at \\d\\d:\\d\\d\\. Using it moves that later, up to`,
+      ),
+    )
     expect(ran.out).toContain(`export AGENT_DEVICE_SESSION=torq-${id}`)
     expect(ran.out).toContain(
       `npx agent-device@0.22.8 connect proxy --daemon-base-url ${gate.url}/v1/sessions/${id}/agent-device`,
@@ -891,6 +906,45 @@ describe('at most four requests of a session at once', () => {
     daemon.release()
     await Promise.all(held)
     expect((await run(token, 'snapshot')).status).toBe(200)
+  })
+})
+
+describe('bodies of a token that are on the way', () => {
+  beforeEach(open)
+
+  test('are 8 at most, so slow ones do not pile up in memory', async () => {
+    const { token } = await access()
+    const body = rpc('snapshot')
+    const headers = { authorization: `Bearer ${token}`, 'content-length': String(body.length) }
+    const held = await Promise.all(
+      Array.from({ length: 8 }, () => rawRequest(gate.url, route('rpc'), headers, body.slice(0, 10))),
+    )
+    await settle()
+    expect(await run(token, 'snapshot')).toMatchObject({ status: 429, reason: 'busy' })
+    for (const one of held) one.close()
+    await until(async () => (await run(token, 'snapshot')).status === 200, 'room for the next one')
+  })
+
+  test('are counted for the token that asked for the session token, not for each of those', async () => {
+    const first = (await access()).token
+    const second = (await access()).token
+    const body = rpc('snapshot')
+    const headers = { authorization: `Bearer ${first}`, 'content-length': String(body.length) }
+    const held = await Promise.all(
+      Array.from({ length: 8 }, () => rawRequest(gate.url, route('rpc'), headers, body.slice(0, 10))),
+    )
+    await settle()
+    expect(await run(second, 'snapshot')).toMatchObject({ status: 429, reason: 'busy' })
+    for (const one of held) one.close()
+    await until(async () => (await run(second, 'snapshot')).status === 200, 'room for the next one')
+  })
+
+  test('are not waited for when one says it is larger than 1 MB', async () => {
+    const { token } = await access()
+    const headers = { authorization: `Bearer ${token}`, 'content-length': '50000000' }
+    const announced = await rawRequest(gate.url, route('rpc'), headers, '{')
+    expect(await announced.status()).toBe(400)
+    announced.close()
   })
 })
 

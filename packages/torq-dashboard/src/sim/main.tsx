@@ -444,9 +444,9 @@ function App() {
       <Alone
         pictures={memory.all}
         title={copy.ended.title}
-        text={`${copy.ended.ran(known)} ${controlling ? copy.ended.kept(known) : copy.ended.ask}`}
+        text={`${copy.ended.ran(known)}${copy.ended.then(known, controlling)}`}
         action={
-          controlling ? (
+          controlling && known.report !== false ? (
             <>
               <Button variant="primary" onClick={report}>
                 <Icon icon={Play} />

@@ -32,6 +32,8 @@ interface Gate {
   sessions: Map<string, Session>
   /** Refusals of `POST /v1/sessions` before one is taken. */
   busy: number
+  /** Orders refused as too many before that. */
+  tooMany: number
   replaced: string | null
   noSim: boolean
   /** What the check comes to. Null leaves the session checking. */
@@ -121,7 +123,7 @@ const session = (id: string, order: StartOrder | null, more: Partial<Session> = 
 
 function fakeGate(): Gate {
   const gate: Gate = {
-    ...{ url: '', protocol: 1, asked: [], origins: [], orders: [], busy: 0, replaced: null, noSim: false },
+    ...{ url: '', protocol: 1, asked: [], origins: [], orders: [], busy: 0, tooMany: 0, replaced: null, noSim: false },
     ...{
       drop: false,
       lose: false,
@@ -187,6 +189,10 @@ function fakeGate(): Gate {
       }
       if (pathname === '/v1/sessions' && request.method === 'POST') {
         if (gate.noSim) return refuse(503, 'no_sim', 'This host has no sim that can be used (no_sdk)')
+        if (gate.tooMany > 0) {
+          gate.tooMany--
+          return refuse(429, 'too_many', 'Too many requests at once. Try again in a few seconds.')
+        }
         if (gate.busy > 0) {
           gate.busy--
           return refuse(409, 'busy', 'Every sim of this host is in use', { freeAt: '2026-12-22T15:00:00.000Z' })
@@ -275,7 +281,8 @@ describe('torq sim check --host', () => {
     const result = JSON.parse(ran.out) as SimResult
     // The link leads to the host this checkout knows, whatever the host says.
     const watchUrl = `${gate.url}/s/s001#w.${'s'.repeat(43)}`
-    expect(result).toMatchObject({ result: 'healthy', session: { id: 's001', watchUrl } })
+    // The host calls itself `gate`. The other commands take the name of this checkout.
+    expect(result).toMatchObject({ result: 'healthy', session: { host: 'vps', id: 's001', watchUrl } })
     expect(ran.err).toContain(`Watch it: ${watchUrl}`)
     expect(JSON.parse(evidence(p.root, 'result.json'))).toEqual(result)
     // The report is made here, and names what is on the disk.
@@ -478,6 +485,19 @@ describe('torq sim check --host', () => {
     expect(gate.asked.some((one) => one.startsWith('DELETE'))).toBe(false)
   })
 
+  test('--out is looked at before the host is asked and before the builds', async () => {
+    const gate = fakeGate()
+    const p = await project(gate)
+    const ran = await check(p, ['--out', 'torq.json'])
+    expect(ran.err).toContain('torq.json is a file. Name an empty or a new folder')
+    mkdirSync(join(p.root, 'mine'))
+    writeFileSync(join(p.root, 'mine/report.html'), 'my own')
+    const held = await check(p, ['--out', 'mine'])
+    expect(held.err).toContain('which no check wrote')
+    expect(ran.err + held.err).not.toContain('Building the update')
+    expect(gate.asked).toEqual([])
+  })
+
   test('busy says who frees it when', async () => {
     const gate = fakeGate()
     gate.busy = 1
@@ -497,6 +517,25 @@ describe('torq sim check --host', () => {
     const late = await check(await project(gate), ['--wait', '1'])
     expect(late.code).toBe(1)
     expect(late.err).toContain('Waited 1 min')
+  })
+
+  test('--wait waits out a limit on starts too, and says so once', async () => {
+    const gate = fakeGate()
+    gate.tooMany = 2
+    const on = world()
+    const ran = await check(await project(gate), ['--wait', '1'], on)
+    expect(ran.code).toBe(0)
+    expect(on.slept).toEqual([10_000, 10_000])
+    expect(ran.err.match(/Too many requests at once\. Try again in a few seconds\. Waiting/g)).toHaveLength(1)
+
+    gate.tooMany = 100
+    const late = await check(await project(gate), ['--wait', '1'])
+    expect(late.code).toBe(1)
+    expect(late.err).toContain('Waited 1 min')
+
+    // Without --wait it is the end.
+    gate.tooMany = 1
+    expect((await check(await project(gate))).code).toBe(1)
   })
 
   test('a host without a sim names the doctor', async () => {
@@ -778,6 +817,13 @@ describe('sessions on a host', () => {
     const report = join(p.root, '.torq/sim/runs/vps-s001/check/report.html')
     expect(readFileSync(report, 'utf8')).toStartWith('<!doctype html>')
     expect(ran.out).toContain('.torq/sim/runs/vps-s001/check/report.html')
+    const result = JSON.parse(readFileSync(join(report, '../result.json'), 'utf8')) as SimResult
+    expect(result.session).toMatchObject({ host: 'vps', id: 's001' })
+    expect(result.files).toContain('report.html')
+    mkdirSync(join(p.root, 'theirs/check'), { recursive: true })
+    writeFileSync(join(p.root, 'theirs/check/result.json'), 'my own')
+    gate.files.delete('check/result.json')
+    expect((await torq(p.root, ['sim', 'files', 's001', '--out', 'theirs'])).err).toContain('exists')
     mkdirSync(join(p.root, 'mine/check'), { recursive: true })
     writeFileSync(join(p.root, 'mine/check/summary.md'), 'my own')
     expect((await torq(p.root, ['sim', 'files', 's001', '--out', 'mine'])).err).toContain('exists')
@@ -796,6 +842,8 @@ describe('sessions on a host', () => {
     const report = readFileSync(join(p.root, '.torq/sim/runs/vps-aaaa/session/report.html'), 'utf8')
     expect(report).toStartWith('<!doctype html>')
     expect(report).toContain('Installed the sim build')
+    expect(report).toContain('vps/aaaa')
+    expect(report).not.toContain('gate/aaaa')
     expect(ran.out).toContain('.torq/sim/runs/vps-aaaa/session/report.html')
     expect(existsSync(join(p.root, '.torq/sim/runs/vps-aaaa/check'))).toBe(true)
 
@@ -808,6 +856,20 @@ describe('sessions on a host', () => {
     writeFileSync(join(p.root, 'mine/session/report.html'), 'my own')
     expect((await torq(p.root, ['sim', 'files', 'aaaa', '--out', 'mine'])).err).toContain('exists')
     expect(readFileSync(join(p.root, 'mine/session/report.html'), 'utf8')).toBe('my own')
+  })
+
+  test('a session the host does not have is named, with where to look', async () => {
+    const p = await project(fakeGate())
+    for (const argv of [
+      ['open', 'vps/zzzz'],
+      ['agent', 'zzzz'],
+      ['files', 'zzzz'],
+      ['stop', 'zzzz'],
+    ]) {
+      const ran = await torq(p.root, ['sim', ...argv])
+      expect(ran.code).toBe(1)
+      expect(ran.err).toContain('the host has no session "zzzz", or it is another token\'s. `torq sim list`')
+    }
   })
 
   test('doctor --host says whether the host can run a sim', async () => {
@@ -911,6 +973,13 @@ describe('torq sim-host', () => {
     expect(await readHosts(root)).toEqual(new Map())
   })
 
+  test('add with an address and no terminal names TORQ_SIM_TOKEN, not torq login', async () => {
+    const root = await makeRnApp({})
+    const ran = await torq(root, ['sim-host', 'add', 'vps', 'https://sims.example.com'])
+    expect(ran.err).toContain('Set TORQ_SIM_TOKEN to the token instead')
+    expect(ran.err).not.toContain('torq login')
+  })
+
   test('add with an address takes the token from the prompt or TORQ_SIM_TOKEN, and saves only a good one', async () => {
     const gate = fakeGate()
     const root = await makeRnApp({})
@@ -946,7 +1015,30 @@ describe('torq sim-host', () => {
     expect(listed.out).toBe('vps  me@vps, folder torq')
     const removed = await torq(root, ['sim-host', 'remove', 'vps'])
     expect(removed.out).toContain('me@laptop still works on the host')
+    // The line works without the checkout's knowledge of the host.
+    expect(removed.out).toContain(
+      `To revoke it: ssh me@vps 'cd -- '\\''torq'\\'' && docker compose exec -T gate torq-sim token --revoke '\\''me@laptop'\\'''`,
+    )
     expect(await readHosts(root)).toEqual(new Map())
+    await saveHost(root, 'web', { url: 'https://sims.example.com', token: TOKEN, tokenName: null })
+    expect((await torq(root, ['sim-host', 'remove', 'web'])).out).toContain(
+      'through a host saved over SSH: `torq sim-host token <ssh host> --revoke <token name>`',
+    )
+  })
+
+  test('a refusal of the gate over SSH is told as one, not as a gate that is away', async () => {
+    const root = await makeRnApp({})
+    await saveHost(root, 'vps', { ssh: 'me@vps', dir: 'torq', token: TOKEN, tokenName: null })
+    const on = world(() => ({ code: 1, stdout: '{"error":"there is no token of that name"}\n' }))
+    const ran = await torq(root, ['sim-host', 'token', 'vps', '--revoke', 'nobody'], on)
+    expect(ran.err).toContain(
+      'the gate on me@vps refused: there is no token of that name. `torq sim-host token vps --list`',
+    )
+    expect(ran.err).not.toContain('docker compose')
+    const away = world(() => ({ code: 255, stderr: 'no route' }))
+    const lost = await torq(root, ['sim-host', 'token', 'vps', '--list'], away)
+    expect(lost.err).toContain('did not answer: no route')
+    expect(lost.err).toContain('`torq sim-host add <name> <target> --dir <dir>`')
   })
 
   test('token prints the one it makes, unmasked, on standard output alone', async () => {

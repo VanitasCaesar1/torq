@@ -17,4 +17,12 @@ describe('an ended session', () => {
     expect(ended('failed', 'The APK did not install.')).toBe('It ran for 1 minute. Failed. The APK did not install.')
     for (const by of ENDED_BY) expect(ended(by).length).toBeGreaterThan('It ran for 1 minute.'.length)
   })
+
+  test('speaks of a report only when there is one', () => {
+    const session = { evidenceUntil: '2026-12-29T00:00:00.000Z' } as Session
+    expect(copy.ended.then(session, true)).toContain('The report is kept until')
+    expect(copy.ended.then(session, false)).toContain('for the report')
+    expect(copy.ended.then({ ...session, report: false }, true)).toBe('')
+    expect(copy.ended.then({ ...session, report: false }, false)).toBe('')
+  })
 })
