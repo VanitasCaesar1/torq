@@ -1,0 +1,47 @@
+# What Gradle's plugin server answers a runner. This branch is not merged.
+name: spike-gradle-portal
+on:
+  push:
+    branches: [spike/gradle-portal]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        cache: [none, main]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        if: matrix.cache == 'main'
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: rn-smoke-gradle-android-none
+          restore-keys: rn-smoke-gradle-android-
+      - run: |
+          P=org/gradle/toolchains/foojay-resolver-convention/org.gradle.toolchains.foojay-resolver-convention.gradle.plugin/1.0.0/org.gradle.toolchains.foojay-resolver-convention.gradle.plugin-1.0.0.pom
+          for h in https://plugins.gradle.org/m2 https://repo.maven.apache.org/maven2 https://dl.google.com/dl/android/maven2; do
+            for i in 1 2 3; do curl -sL -o /dev/null -w "%{http_code} $h\n" $h/$P; done
+          done
+          curl -sIL https://plugins.gradle.org/m2/$P | head -30
+      - run: |
+          mkdir -p $RUNNER_TEMP/p && cd $RUNNER_TEMP/p
+          cp -r $GITHUB_WORKSPACE/packages/torq-native-core/tests/kotlin/gradle . ; cp $GITHUB_WORKSPACE/packages/torq-native-core/tests/kotlin/gradlew .
+          sed -i 's/gradle-[0-9.]*-bin/gradle-9.4.1-bin/; /distributionSha256Sum/d' gradle/wrapper/gradle-wrapper.properties
+          cat > settings.gradle.kts <<'K'
+          pluginManagement { repositories { mavenCentral(); google(); gradlePluginPortal() } }
+          plugins { id("org.gradle.toolchains.foojay-resolver-convention").version("1.0.0") }
+          K
+          ./gradlew help --info > out.txt 2>&1 || true
+          grep -nE "foojay|429|404|403|missing|Resource|BUILD|HTTP" out.txt | cut -c1-300 | head -60
