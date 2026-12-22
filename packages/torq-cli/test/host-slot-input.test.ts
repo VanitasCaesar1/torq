@@ -9,10 +9,10 @@ function made() {
   const log: string[] = []
   const told: string[] = []
   let up = true
-  /** All but the question for the clipboard, which follows each paste. */
+  /** All but the paste key and the question for the clipboard, which follow each clipboard that is set. */
   const written: Uint8Array[] = []
   const write = (message: Uint8Array): void => {
-    if (message[0] !== 8) written.push(message)
+    if (message[0] !== 8 && !(message[0] === 0 && message[4] === 1 && message[5] === 23)) written.push(message)
     android.write(message)
   }
   const input = new SlotInput((): Target | null => (up ? { width: 100, height: 200, write } : null), {
@@ -104,6 +104,18 @@ describe('text that goes by the clipboard', () => {
     expect(android.field).toBe('éü')
   })
 
+  test('a web view that hears late of a new clipboard does not paste the one before again', () => {
+    const { android, text, key } = made()
+    android.pasteMs = 5
+    android.toldMs = 90
+    for (const line of ['é', 'ü', 'ö']) {
+      text(line)
+      key('enter')
+    }
+    android.pass(60_000)
+    expect(android.field).toBe('é\nü\nö\n')
+  })
+
   test('a slow app still reads the right clipboard after what was typed before it', () => {
     const { android, text } = made()
     text('twenty characters!!!')
@@ -137,8 +149,10 @@ describe('text that goes by the clipboard', () => {
     android.answers = false
     text('é')
     text('ü')
-    android.pass(11_999)
+    // The key of the first goes after 12 seconds, and the second text 12 seconds after that.
+    android.pass(23_999)
     expect(android.pasted).toEqual(['é'])
+    expect(android.field).toBe('é')
     android.pass(1)
     expect(android.pasted).toEqual(['é', 'ü'])
   })
@@ -148,8 +162,8 @@ describe('text that goes by the clipboard', () => {
     android.pasteMs = pasteMs
     text('é')
     text('ü')
-    // The server takes 5 ms to say that the app is done.
-    android.pass(pasteMs + 604)
+    // The server takes 5 ms to say that the clipboard is set, and as long to say that the app is done.
+    android.pass(5 + 100 + pasteMs + 5 + 599)
     expect(android.pasted).toEqual(['é'])
     android.pass(1)
     expect(android.pasted).toEqual(['é', 'ü'])
@@ -160,7 +174,7 @@ describe('text that goes by the clipboard', () => {
     android.answers = false
     text('é')
     text('ü')
-    android.pass(12_000)
+    android.pass(24_000)
     text('ö')
     input.answered({ t: 'clipboard' })
     input.answered({ t: 'set', sequence: 1n })
@@ -168,6 +182,10 @@ describe('text that goes by the clipboard', () => {
     android.pass(1000)
     expect(android.pasted).toEqual(['é', 'ü'])
     input.answered({ t: 'set', sequence: 2n })
+    // Its key is not pressed yet, so this one is late too.
+    input.answered({ t: 'clipboard' })
+    android.pass(1000)
+    expect(android.pasted).toEqual(['é', 'ü'])
     input.answered({ t: 'clipboard' })
     android.pass(1000)
     expect(android.pasted).toEqual(['é', 'ü', 'ö'])
@@ -274,6 +292,7 @@ describe('what waits and is not sent', () => {
   test('is dropped when control changes hands, and said in the log and to nobody else', () => {
     const { android, input, log, told, text, key } = made()
     text('é')
+    android.pass(200)
     text('secret')
     key('enter')
     input.lift()
@@ -284,14 +303,34 @@ describe('what waits and is not sent', () => {
     expect(told).toEqual([])
   })
 
+  test('a paste whose key is not pressed yet is dropped too, and holds nobody up', () => {
+    const { android, input, log, told, text } = made()
+    text('sécret')
+    android.pass(50)
+    input.lift()
+    expect(log).toEqual(['Input that waited behind a paste was not sent'])
+    text('ü')
+    android.pass(10_000)
+    expect(android.field).toBe('ü')
+    expect(told).toEqual([])
+    // The same person is told when the stream starts again in that moment, or is gone.
+    text('ö')
+    input.restarted()
+    expect(told).toEqual(['lost'])
+    android.pass(10_000)
+    expect(android.field).toBe('ü')
+  })
+
   test('is dropped when the stream starts again, and the person who drives is told', () => {
     const { android, input, told, written, text } = made()
     text('é')
+    android.pass(200)
     input.restarted()
     expect(told).toEqual([])
     // The answer to that one went with the stream, so the next one does not wait for it.
     text('ü')
     expect(written.map((message) => message[0])).toEqual([9, 9])
+    android.pass(1000)
     text('ö')
     input.restarted()
     android.pass(20_000)
@@ -302,6 +341,7 @@ describe('what waits and is not sent', () => {
   test('the next person’s paste still waits for the one that was sent', () => {
     const { android, input, text } = made()
     text('é')
+    android.pass(200)
     input.lift()
     text('ü')
     android.pass(10_000)
@@ -311,6 +351,7 @@ describe('what waits and is not sent', () => {
   test('is dropped when there is no stream any more', () => {
     const { android, log, told, text, touch, stream } = made()
     text('é')
+    android.pass(200)
     text('ü')
     stream(false)
     android.pass(10_000)
@@ -365,7 +406,7 @@ describe('what Android shows of a paste', () => {
       return new Promise((done) => android.timers.after(ms, () => done(works)))
     }
     const write = (message: Uint8Array): void => {
-      if (message[0] !== 8) did.push(message[0] === 9 ? 'paste' : message[0] === 1 ? 'type' : 'other')
+      if (message[0] === 1 || message[0] === 9) did.push(message[0] === 9 ? 'paste' : 'type')
       android.write(message)
     }
     const input = new SlotInput((): Target => ({ width: 100, height: 200, write }), {

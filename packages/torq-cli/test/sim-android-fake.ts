@@ -17,6 +17,9 @@ export class FakeAndroid {
   pasteMs = 400
   /** How long after that it reads the clipboard. A page in a web view asks for it later. */
   lateMs = 0
+  /** How long after it was set the app is told. A web view pastes the text it knows until then. 0: it asks Android. */
+  toldMs = 0
+  private known = ''
   /** Whether the server answers. */
   answers = true
   /** Every clipboard that was set. */
@@ -62,6 +65,12 @@ export class FakeAndroid {
     this.timers.after(this.freeAt - this.now, () => void run())
   }
 
+  private pasteKey(): void {
+    const paste = (): void => void (this.field += this.toldMs > 0 ? this.known : this.clipboard)
+    const late = (): unknown => this.timers.after(this.lateMs, paste)
+    this.input(this.pasteMs, this.lateMs === 0 ? paste : late)
+  }
+
   write = (message: Uint8Array): void => {
     this.messages.push(message)
     this.take()
@@ -80,9 +89,9 @@ export class FakeAndroid {
       const sequence = view.getBigUint64(1)
       this.clipboard = read(14)
       this.pasted.push(this.clipboard)
-      const paste = (): void => void (this.field += this.clipboard)
-      const late = (): unknown => this.timers.after(this.lateMs, paste)
-      if (message[9] === 1) this.input(this.pasteMs, this.lateMs === 0 ? paste : late)
+      const text = this.clipboard
+      if (this.toldMs > 0) this.timers.after(this.toldMs, () => void (this.known = text))
+      if (message[9] === 1) this.pasteKey()
       if (sequence !== 0n && this.answers) this.timers.after(ACK_MS, () => this.onAnswer({ t: 'set', sequence }))
     } else if (message[0] === 8) {
       this.waiting = true
@@ -93,6 +102,7 @@ export class FakeAndroid {
       })
     } else if (message[0] === 0 && message[1] === 0) {
       const code = view.getUint32(2)
+      if (code === 279) this.pasteKey()
       if (code === 66) this.input(TYPE_MS, () => void (this.field += '\n'))
       if (code === 67) this.input(TYPE_MS, () => void (this.field = this.field.slice(0, -1)))
     } else if (message[0] === 2 && message[1] === 0) this.input(1, () => void (this.field += '[tap]'))
