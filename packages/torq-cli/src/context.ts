@@ -7,6 +7,11 @@ export interface Context {
   out: (line: string) => void
   /** One line for standard error: errors, warnings and progress that must stay out of piped output. */
   err: (line: string) => void
+  /**
+   * Prints one value on standard output without masking it. Only the commands that exist to show a token call it, and
+   * a test holds the list of them.
+   */
+  outSecret?: (value: string) => void
   fetch: typeof fetch
   /** True when standard output is a terminal. `torq credentials export` refuses to print there. */
   stdoutIsTerminal?: boolean

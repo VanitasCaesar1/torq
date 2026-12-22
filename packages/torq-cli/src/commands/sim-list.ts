@@ -1,8 +1,13 @@
-// `torq sim list` and `torq sim stop` for the emulators on this machine (docs/designs/simulators.md, "Commands").
+// `torq sim list` and `torq sim stop`, for the emulators on this machine and the sessions on the hosts this checkout
+// knows (docs/designs/simulators.md, "Commands").
 import type { ParsedCommand } from '../args'
+import { findAppRoot } from '../config'
 import type { Context } from '../context'
 import { CliError } from '../errors'
 import { listEmulators, realEmulatorDeps, stopEmulator, type EmulatorDeps } from '../sim/emulator'
+import { findSession, readHosts, SESSION_ID, type SimHost } from '../sim/host/hosts'
+import { dropSession, listTunnels } from '../sim/host/tunnel'
+import { connect, realHostDeps, type HostDeps } from './sim-host'
 
 const ago = (ms: number): string => {
   const minutes = Math.floor(ms / 60_000)
@@ -11,13 +16,59 @@ const ago = (ms: number): string => {
   return `${Math.floor(minutes / 60)} h ${minutes % 60} min ago`
 }
 
-export async function simList(ctx: Context, deps: EmulatorDeps = realEmulatorDeps): Promise<number> {
+/** The app's folder and its hosts. A command outside an app has none. */
+async function hostsHere(ctx: Context): Promise<{ root: string; hosts: Map<string, SimHost> } | null> {
+  let root: string
+  try {
+    root = findAppRoot(ctx.cwd)
+  } catch {
+    return null
+  }
+  return { root, hosts: await readHosts(root) }
+}
+
+async function listHost(ctx: Context, name: string, host: SimHost, deps: HostDeps): Promise<void> {
+  try {
+    const connection = await connect(ctx, host, deps)
+    const sessions = await connection.client.sessions().finally(connection.close)
+    const open = sessions.filter((session) => session.state !== 'ended')
+    if (open.length === 0) ctx.out(`${name}  no open session`)
+    for (const { id, state, app, startedBy, createdAt } of open)
+      ctx.out(
+        `${name}/${id}  ${state}, ${app.name}, started ${ago(deps.clock.now() - Date.parse(createdAt))} by ${startedBy}`,
+      )
+  } catch (error) {
+    // One host that is down hides none of the others.
+    ctx.out(`${name}  ${error instanceof Error ? error.message : String(error)}`)
+  }
+}
+
+export async function simList(
+  ctx: Context,
+  deps: EmulatorDeps = realEmulatorDeps,
+  hostDeps: HostDeps = realHostDeps,
+): Promise<number> {
   const all = await listEmulators(ctx.env, deps)
   if (all.length === 0) ctx.out('No emulator of Torq runs on this machine.')
   for (const { id, startedAt, keep } of all)
     ctx.out(
       `${id}  started ${ago(deps.now() - startedAt)}, ${keep ? 'kept by a check that ended' : 'a check is using it'}`,
     )
+  const here = await hostsHere(ctx)
+  if (here === null) return 0
+  for (const [name, host] of here.hosts) await listHost(ctx, name, host, hostDeps)
+  for (const { host, port, sessions } of await listTunnels(here.root, hostDeps.tunnel))
+    ctx.out(`Tunnel to ${host} on 127.0.0.1:${port}, kept for ${sessions.join(', ')}`)
+  return 0
+}
+
+async function stopSession(ctx: Context, asked: string, evidence: boolean, deps: HostDeps): Promise<number> {
+  const root = findAppRoot(ctx.cwd)
+  const { name, host, id } = await findSession(root, asked)
+  const connection = await connect(ctx, host, deps)
+  await connection.client.end(id, { evidence }).finally(connection.close)
+  await dropSession(root, name, id, deps.tunnel)
+  ctx.out(`Stopped ${name}/${id}${evidence ? ' and deleted its evidence' : ''}`)
   return 0
 }
 
@@ -25,9 +76,18 @@ export async function simStop(
   ctx: Context,
   parsed: ParsedCommand,
   deps: EmulatorDeps = realEmulatorDeps,
+  hostDeps: HostDeps = realHostDeps,
 ): Promise<number> {
   const [asked] = parsed.positionals
-  if (asked === undefined) throw new CliError('say which one: torq sim stop <serial|local>')
+  if (asked === undefined) throw new CliError('say which one: torq sim stop <serial|local|session>')
+  const evidence = parsed.values.delete === true
+  const local = asked === 'local' || asked.startsWith('emulator-')
+  // `vps/7f3k`, or `7f3k` alone when the checkout knows a host. Anything else is an emulator's name.
+  const [first = '', second] = asked.split('/', 2)
+  const session = !local && asked.split('/').length <= 2 && SESSION_ID.test(second ?? first)
+  if (session && (second !== undefined || ((await hostsHere(ctx))?.hosts.size ?? 0) > 0))
+    return stopSession(ctx, asked, evidence, hostDeps)
+  if (evidence) throw new CliError('--delete is for a session on a host')
   if (asked !== 'local') {
     if (!(await stopEmulator(ctx.env, asked, deps)))
       throw new CliError(`Torq runs no emulator "${asked}" on this machine. \`torq sim list\` shows them`)
