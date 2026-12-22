@@ -1,6 +1,7 @@
 // The gate (docs/designs/sim-host.md, "How it fits together"): the one container people and agents talk to. This file
 // puts its parts together, reads its settings, and is `torq-sim token`, which makes and revokes tokens beside it.
 import { statfsSync } from 'node:fs'
+import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { EMULATOR_VERSION } from '../../sdk/pins'
 import { GATE_PORT, LIMITS, SLOT_PORT } from '../protocol'
@@ -11,6 +12,7 @@ import { openFiles, type FileLimits } from './files'
 import { handler } from './http'
 import { openLinks } from './links'
 import { openLive, type Live, type LiveData } from './live'
+import { openPage } from './page'
 import { openSessions } from './sessions'
 import { openSlot, type Slot, type SlotSpec } from './slots'
 
@@ -21,6 +23,8 @@ export interface GateOptions {
   /** `SIM_NAME` */
   name: string
   origin: string | null
+  /** The folder of the live page's files. */
+  pageDir: string
   slots: SlotSpec[]
   hostname: string
   port: number
@@ -96,6 +100,8 @@ export async function startGate(options: GateOptions): Promise<Gate> {
       log(`The gate's tick failed: ${error instanceof Error ? error.message : String(error)}`)
     }
   }, options.tickMs ?? 1000)
+  const page = openPage(options.pageDir)
+  if (page === null) log(`There is no live page in ${options.pageDir}, so links open nothing`)
   const server = Bun.serve<LiveData>({
     hostname: options.hostname,
     port: options.port,
@@ -104,7 +110,23 @@ export async function startGate(options: GateOptions): Promise<Gate> {
     // Bun ends a request that is quiet for 10 seconds unless told, and an upload over home Wi-Fi may stall.
     idleTimeout: 255,
     fetch: handler({
-      ...{ db, files, evidence, sessions, links, live, now, random, name, origin, version, emulator, freeBytes, log },
+      ...{
+        db,
+        files,
+        evidence,
+        sessions,
+        links,
+        live,
+        page,
+        now,
+        random,
+        name,
+        origin,
+        version,
+        emulator,
+        freeBytes,
+        log,
+      },
     }),
     websocket: live.handlers,
   })
@@ -164,6 +186,8 @@ export function gateSettings(env: Env): Omit<GateOptions, 'log'> {
     throw new SettingError('SIM_SLOTS names a slot twice')
   return {
     dataDir: '/gate',
+    // Beside the program, in the image and in `dist`.
+    pageDir: join(import.meta.dir, 'sim-page'),
     hostname: '0.0.0.0',
     port: GATE_PORT,
     name: setting(env, 'SIM_NAME', word, 'a short name of small letters, digits and dashes'),

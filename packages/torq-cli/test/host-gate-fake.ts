@@ -330,6 +330,7 @@ export async function testGate(options: { slots?: FakeSlot[]; gate?: Partial<Gat
   const settings: GateOptions = {
     dataDir,
     name: 'vps',
+    pageDir: join(dataDir, 'no-page'),
     origin: null,
     slots: slots.map(({ name, url, secret }) => ({ name, url, secret })),
     hostname: '127.0.0.1',

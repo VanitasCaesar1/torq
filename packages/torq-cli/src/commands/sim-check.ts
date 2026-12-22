@@ -170,15 +170,17 @@ function refuseMix(ctx: Context, options: CheckOptions): void {
     ] as const
   ).find(([, given]) => given)
   if (also !== undefined) throw new CliError(`${also[0]} does not work with --host: the sim is the host's`)
-  // GitHub's terms forbid remote desktops on and from its runners (docs/designs/simulators.md, "The emulator").
-  if (ctx.env.GITHUB_ACTIONS === 'true')
+  if (onRunner(ctx))
     throw new CliError('--host does not work in GitHub Actions. Run `torq sim check` on the runner itself')
 }
+
+/** GitHub's terms forbid remote desktops on and from its runners (docs/designs/simulators.md, "The emulator"). */
+export const onRunner = (ctx: Context): boolean => ctx.env.GITHUB_ACTIONS === 'true'
 
 /** What a check writes into its folder. */
 const OLD_FILES = /^(result\.json|report\.html|summary\.md|crash\.txt|app\.log|emulator\.log|video(-\d+)?\.mp4|shots)$/
 
-export async function readProject(ctx: Context, options: CheckOptions) {
+export async function readProject(ctx: Context, options: Pick<CheckOptions, 'noAssets'>) {
   const root = findAppRoot(ctx.cwd)
   const config = await readTorqConfig(root)
   const checkout = { root, config, ...detectFramework(root) }
@@ -187,7 +189,25 @@ export async function readProject(ctx: Context, options: CheckOptions) {
   return checkout
 }
 
-/** The sim build for `abi`, and the update signed with its key. `sim` names the sim in an error. */
+/** The sim build in `buildDir`, or one that is made or reused. `sim` names the sim in an error. */
+export async function simBuildFor(
+  ctx: Context,
+  checkout: Awaited<ReturnType<typeof readProject>>,
+  buildDir: string | undefined,
+  { abi, sim }: { abi: SimAbi; sim: string },
+  deps: SimBuildDeps,
+): Promise<{ given: SimBuild | null; build: SimBuild }> {
+  const given = buildDir === undefined ? null : await givenBuild(resolve(ctx.cwd, buildDir))
+  if (given !== null && given.info.abi !== abi)
+    throw new CliError(
+      `the sim build is for ${given.info.abi}, and ${sim} needs ${abi}. Make one with \`torq sim build --abi ${abi}\``,
+    )
+  const build = given ?? (await makeSimBuild(ctx, checkout, { abi }, deps, ctx.err)).build
+  ctx.registerSecret?.(build.info.privateKey)
+  return { given, build }
+}
+
+/** The sim build for `abi`, and the update signed with its key. */
 export async function buildUpdate(
   ctx: Context,
   checkout: Awaited<ReturnType<typeof readProject>>,
@@ -196,18 +216,10 @@ export async function buildUpdate(
   deps: SimBuildDeps,
 ) {
   // Progress goes to standard error, so standard output holds the result only.
-  const log = ctx.err
-  const { abi } = target
   const git = (await headCommit(checkout.root)) ?? { commit: null, dirty: false }
-  const given = options.buildDir === undefined ? null : await givenBuild(resolve(ctx.cwd, options.buildDir))
-  if (given !== null && given.info.abi !== abi)
-    throw new CliError(
-      `the sim build is for ${given.info.abi}, and ${target.sim} needs ${abi}. Make one with \`torq sim build --abi ${abi}\``,
-    )
-  const build = given ?? (await makeSimBuild(ctx, checkout, { abi }, deps, log)).build
-  ctx.registerSecret?.(build.info.privateKey)
+  const { given, build } = await simBuildFor(ctx, checkout, options.buildDir, target, deps)
 
-  log('Building the update')
+  ctx.err('Building the update')
   const input = { ...checkout, build: build.info, noAssets: options.noAssets }
   const update = await makeSignedPackage(input, deps)
   const broken = options.also.includes('safety-net')
@@ -442,7 +454,10 @@ const WAIT_MS = 10_000
 /** How often ending a session is tried after Ctrl+C, which may have ended the tunnel too. */
 const END_TRIES = 3
 
-type Built = Awaited<ReturnType<typeof buildUpdate>>
+type Built = Omit<Awaited<ReturnType<typeof buildUpdate>>, 'update'> & {
+  /** Null for a session without a check. */
+  update: SignedPackage | null
+}
 type Upload = Blob | Uint8Array<ArrayBuffer>
 
 async function checkOnHost(
@@ -465,9 +480,20 @@ async function checkOnHost(
       return { result: needsBuild, out: folder.out, kept: null }
     }
     const { order, files } = await startOrder(checkout, options, built, ctx.env)
-    const session = await runOnHost(ctx, options, { name, connection, order, files }, deps.host)
+    let watchUrl: string | null = null
+    const session = await runOnHost(
+      ctx,
+      {
+        ...{ name, connection, order, files, wait: options.wait },
+        async began({ id }) {
+          watchUrl = await watchLink(ctx, host, connection, id)
+        },
+      },
+      deps.host,
+    )
     if (session.result === null) throw new CliError(noResult(name, session))
     const result = sessionResult(session)
+    if (result.session !== null) result.session.watchUrl = watchUrl
     const said = result.update
     const sent = order.update as PackageOrder
     if ((['codeSha256', 'assetsSha256', 'frameworkId'] as const).some((key) => said[key] !== sent[key]))
@@ -500,19 +526,41 @@ async function checkOnHost(
   }
 }
 
-/** Uploads what the host lacks, starts the session and watches it. Ctrl+C before it has a result ends it. */
-async function runOnHost(
+/** Tells the link others can watch with. A check goes on without one. */
+async function watchLink(
   ctx: Context,
-  options: CheckOptions,
-  input: {
-    name: string
-    connection: Awaited<ReturnType<typeof connect>>
-    order: StartOrder
-    files: Map<string, Upload>
-  },
-  deps: HostDeps,
-): Promise<Session> {
-  const { name, connection, order, files } = input
+  host: SimHost,
+  { client }: Awaited<ReturnType<typeof connect>>,
+  id: string,
+): Promise<string | null> {
+  if (host.ssh !== undefined) {
+    ctx.err('Others can watch only on a host with an address: `torq sim-host init --domain <name>` or `--origin <url>`')
+    return null
+  }
+  try {
+    const url = await client.link(id, { kind: 'w', for: null })
+    ctx.err(`Watch it: ${url}`)
+    return url
+  } catch (error) {
+    ctx.err(`No link to watch: ${error instanceof Error ? error.message : String(error)}`)
+    return null
+  }
+}
+
+export interface HostRun {
+  name: string
+  connection: Awaited<ReturnType<typeof connect>>
+  order: StartOrder
+  files: Map<string, Upload>
+  /** Minutes to wait for a sim that is taken. */
+  wait: number | undefined
+  /** Called once the session exists. When it fails, the session is ended. */
+  began: (session: Session) => Promise<void>
+}
+
+/** Uploads what the host lacks, starts the session and watches it. Ctrl+C before it is ready or has a result ends it. */
+export async function runOnHost(ctx: Context, input: HostRun, deps: HostDeps): Promise<Session> {
+  const { name, connection, order, files, wait } = input
   const { client } = connection
   const stop = new AbortController()
   const off = deps.onInterrupt(() => stop.abort())
@@ -528,12 +576,18 @@ async function runOnHost(
     }
     signal.throwIfAborted()
     // Not cancelled half way: the answer says which session to end.
-    const started = await startWhenFree(ctx, connection, order, { name, wait: options.wait, signal }, deps)
+    const started = await startWhenFree(ctx, connection, order, { name, wait, signal }, deps)
     id = started.session.id
     signal.throwIfAborted()
     if (started.replaced !== null)
       ctx.err(`Your session ${name}/${started.replaced} made room. It has ended, and its evidence stays`)
     ctx.err(`Sim ${name}/${id}`)
+    try {
+      await input.began(started.session)
+    } catch (error) {
+      if (!signal.aborted) await endSession(connection, id, deps)
+      throw error
+    }
     return await follow(client, id, {
       onMark: (mark) => ctx.err(mark.text),
       sleep: deps.clock.sleep,
@@ -571,7 +625,7 @@ async function endSession(
   return false
 }
 
-const at = (moment: string): string => {
+export const at = (moment: string): string => {
   const date = new Date(moment)
   return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
 }
@@ -589,8 +643,9 @@ async function startWhenFree(
   let lost = false
   for (let told = false; ;) {
     try {
-      if (lost) {
-        const releaseId = order.update?.releaseId
+      const releaseId = order.update?.releaseId
+      // An order without an update has nothing to be known by. Sent again, it takes the place of its own session.
+      if (lost && releaseId !== undefined) {
         const session = (await client.sessions()).find((one) => one.update?.releaseId === releaseId)
         // The id goes into addresses and onto this machine's disk.
         if (session !== undefined && SESSION_ID.test(session.id)) return { session, replaced: null }
@@ -620,10 +675,10 @@ async function startWhenFree(
   }
 }
 
-const noResult = (name: string, session: Session): string =>
+export const noResult = (name: string, session: Session): string =>
   session.endedBy === 'failed'
-    ? `${session.message ?? `the check on ${name}/${session.id} failed`}\n\`torq sim files ${name}/${session.id}\` downloads its log`
-    : `${name}/${session.id} ended (${session.endedBy ?? 'no reason given'}) before the check had a result`
+    ? `${session.message ?? `${name}/${session.id} failed`}\n\`torq sim files ${name}/${session.id}\` downloads its log`
+    : `${name}/${session.id} ended (${session.endedBy ?? 'no reason given'}) before the ${session.kind === 'open' ? 'app was open' : 'check had a result'}`
 
 async function keepSession(
   ctx: Context,
@@ -640,7 +695,7 @@ async function keepSession(
       (error: unknown) => ctx.err(error instanceof Error ? error.message : String(error)),
     )
   const until = session.endsAt === null ? '' : ` until ${at(session.endsAt)} at the latest`
-  return `The sim stays open as ${ref}${until}. \`torq sim stop ${ref}\` ends it`
+  return `The sim stays open as ${ref}${until}. \`torq sim open ${ref}\` shows it, and \`torq sim stop ${ref}\` ends it`
 }
 
 /** The name and the framework a session is shown with. */
@@ -705,9 +760,9 @@ function packageOrder(item: SignedPackage, files: Map<string, Upload>): PackageO
 }
 
 /** The start order and the files it names. The sim build's private key stays here. */
-async function startOrder(
+export async function startOrder(
   checkout: Awaited<ReturnType<typeof readProject>>,
-  options: CheckOptions,
+  options: Pick<CheckOptions, 'also' | 'video' | 'keep'>,
   { git, given, build, update, broken }: Built,
   env: Context['env'],
 ): Promise<{ order: StartOrder; files: Map<string, Upload> }> {
@@ -725,7 +780,7 @@ async function startOrder(
       ...{ versionName: info.versionName, versionCode: info.versionCode },
       ...{ madeAt: info.madeAt, torqVersion: info.torqVersion },
     },
-    update: packageOrder(update, files),
+    update: update === null ? null : packageOrder(update, files),
     broken: broken === null ? null : packageOrder(broken, files),
     git: { commit: git.commit, dirty: git.dirty, subject: await commitSubject(checkout.root, env) },
     nativeCode: given === null ? 'unknown' : 'same',
@@ -746,7 +801,7 @@ async function startOrder(
   try {
     parseStartOrder(order)
   } catch (error) {
-    throw new CliError(`a host can not take this check: ${error instanceof Error ? error.message : error}`)
+    throw new CliError(`a host can not take this: ${error instanceof Error ? error.message : error}`)
   }
   return { order, files }
 }
