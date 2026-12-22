@@ -1,13 +1,13 @@
 import { describe, expect, test } from 'bun:test'
-import { ATTEMPT_MS, openSocket, RETRY_MS, SILENT_MS, type Socketish } from './socket'
+import { ATTEMPT_MS, DRIVER_SILENT_MS, GRACE_MS, openSocket, RETRY_MS, SILENT_MS, type Socketish } from './socket'
 
 function harness() {
   const made: (Socketish & { sent: string[] })[] = []
   const waits: { run: () => void; ms: number }[] = []
   /** The limit of each attempt, apart from the waits between them. */
   const limits: { run: () => void; off: boolean }[] = []
-  /** The looks at whether anything came. */
-  const looks: { run: () => void; off: boolean }[] = []
+  /** The waits for the next message, and the short ones after them. */
+  const looks: { run: () => void; off: boolean; ms: number }[] = []
   const got: string[] = []
   const closes: number[] = []
   const live = openSocket({
@@ -28,18 +28,26 @@ function harness() {
     binary: () => got.push('binary'),
     closed: (code) => closes.push(code),
     schedule(run, ms) {
-      if (ms !== ATTEMPT_MS && ms !== SILENT_MS) {
+      if (![ATTEMPT_MS, SILENT_MS, DRIVER_SILENT_MS, GRACE_MS].includes(ms)) {
         waits.push({ run, ms })
         return () => undefined
       }
-      const limit = { run, off: false }
+      const limit = { run, off: false, ms }
       ;(ms === ATTEMPT_MS ? limits : looks).push(limit)
       return () => (limit.off = true)
     },
   })
   const last = () => made.at(-1) as (typeof made)[number]
   const close = (code: number): void => last().onclose?.({ code, reason: '' })
-  return { live, made, waits, limits, looks, got, closes, last, close }
+  const hear = (): void => last().onmessage?.({ data: '{"t":"beat"}' })
+  /** The wait that runs now, and what it does when its time is up. */
+  const waiting = () => looks.filter((look) => !look.off).map((look) => look.ms)
+  const passes = (): void => {
+    const look = looks.filter((one) => !one.off).at(-1) as (typeof looks)[number]
+    look.off = true
+    look.run()
+  }
+  return { live, made, waits, limits, looks, got, closes, last, close, hear, waiting, passes }
 }
 
 describe('the live socket', () => {
@@ -90,15 +98,49 @@ describe('the live socket', () => {
     expect(limits.at(-1)?.off).toBe(true)
   })
 
-  test('is lost when nothing came for 30 seconds, and only then', () => {
-    const { looks, closes, last } = harness()
-    last().onmessage?.({ data: '{}' })
-    last().onmessage?.({ data: '{"t":"beat"}' })
-    expect(looks.length).toBe(1)
-    looks[0]?.run()
-    expect([looks.length, closes]).toEqual([2, []])
-    looks[1]?.run()
+  test('gives a watcher 35 seconds from the last message, and then half a second more', () => {
+    const { closes, hear, waiting, passes } = harness()
+    hear()
+    hear()
+    expect(waiting()).toEqual([35_000])
+    passes()
+    expect([closes, waiting()]).toEqual([[], [500]])
+    passes()
     expect(closes).toEqual([1006])
+  })
+
+  test('gives a person who drives 12 seconds, from when the gate says they drive until they do not', () => {
+    const { live, hear, waiting, closes, passes } = harness()
+    hear()
+    live.drives(true)
+    expect(waiting()).toEqual([12_000])
+    hear()
+    expect(waiting()).toEqual([12_000])
+    live.drives(false)
+    expect(waiting()).toEqual([35_000])
+    live.drives(true)
+    passes()
+    passes()
+    expect(closes).toEqual([1006])
+  })
+
+  test('is not lost when a message was waiting behind a timer that came late', () => {
+    const { closes, hear, waiting, passes } = harness()
+    hear()
+    passes()
+    hear()
+    expect([closes, waiting()]).toEqual([[], [35_000]])
+  })
+
+  test('takes a new connection for a watcher until the gate says otherwise', () => {
+    const { live, hear, waiting, waits, close } = harness()
+    hear()
+    live.drives(true)
+    close(1006)
+    expect(waiting()).toEqual([])
+    waits.at(-1)?.run()
+    hear()
+    expect(waiting()).toEqual([35_000])
   })
 
   test('replaces a connection that is still being made when asked to retry, and no live one', () => {

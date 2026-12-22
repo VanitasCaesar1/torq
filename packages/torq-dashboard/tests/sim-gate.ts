@@ -210,6 +210,8 @@ function sessionOf(id: string, scene: Scene): Session {
 
 interface Data {
   id: string
+  /** Its connection says nothing more, and does not close. */
+  silent?: boolean
 }
 
 /** What pages sent, by session, and how often each connected. */
@@ -256,6 +258,12 @@ Bun.serve<Data>({
     if (pathname === '/_test/received') return Response.json({ received, connections })
     if (pathname === '/_test/away') {
       away = new URL(request.url).searchParams.get('on') === '1'
+      return Response.json({})
+    }
+    // Every connection goes silent without closing, as when a network drops, and no new one is taken.
+    if (pathname === '/_test/silent') {
+      away = true
+      for (const socket of sockets) socket.data.silent = true
       return Response.json({})
     }
     if (pathname === '/_test/say' && request.method === 'POST') {
@@ -339,7 +347,8 @@ Bun.serve<Data>({
     },
   },
 })
+// As often as the gate sends it to a person who drives.
 setInterval(() => {
-  for (const socket of sockets) if (socket.data.id !== 'mute') say(socket, { t: 'beat' })
-}, 15_000)
+  for (const socket of sockets) if (socket.data.id !== 'mute' && !socket.data.silent) say(socket, { t: 'beat' })
+}, 5000)
 console.log(`sim gate stand-in on http://localhost:${PORT}`)
