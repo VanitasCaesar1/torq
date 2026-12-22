@@ -14,6 +14,27 @@ export interface ConsoleDeps {
   wrangler: WranglerRunner
 }
 
+/** How long an opener is waited for. One that finds no browser says so within a second or two. */
+const OPENER_MS = 3000
+
+/**
+ * Starts the system's opener and gives its exit code. Some become the browser, or wait for it: `xdg-open` does where it
+ * knows no desktop. So one that still runs after a few seconds has opened it. It is in a session of its own, or a
+ * Ctrl+C or a terminal that closes would end the browser too, and holds no pipe of Torq's, which the browser would
+ * inherit and hold until it is closed.
+ */
+export async function startOpener(argv: string[]): Promise<number> {
+  const child = Bun.spawn(argv, {
+    env: childEnv(process.env),
+    stdin: 'ignore',
+    stdout: 'ignore',
+    stderr: 'ignore',
+    detached: process.platform !== 'win32',
+  })
+  child.unref()
+  return Promise.race([child.exited, Bun.sleep(OPENER_MS).then(() => 0)])
+}
+
 /** Opens a URL with the system's own opener. */
 export async function openInBrowser(url: string): Promise<void> {
   const command =
@@ -23,8 +44,8 @@ export async function openInBrowser(url: string): Promise<void> {
         ? ['cmd', '/c', 'start', '', url]
         : ['xdg-open', url]
   try {
-    const child = Bun.spawn(command, { env: childEnv(process.env), stdout: 'ignore', stderr: 'ignore' })
-    if ((await child.exited) !== 0) throw new Error(`${command[0]} exited with ${child.exitCode}`)
+    const code = await startOpener(command)
+    if (code !== 0) throw new Error(`${command[0]} exited with ${code}`)
   } catch (error) {
     throw new CliError(
       `could not open a browser (${error instanceof Error ? error.message : String(error)}). The address is ${url}`,

@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, test } from 'bun:test'
 import { existsSync, readdirSync, readFileSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
-import { openLink, type OpenLinkDeps } from '../src/commands/open-link'
+import { openLink, realOpenLinkDeps, type OpenLinkDeps } from '../src/commands/open-link'
 import { realHostDeps } from '../src/commands/sim-host'
 import { makeApp } from './helpers'
 
@@ -27,10 +27,14 @@ const on = (platform: NodeJS.Platform, changes: Partial<OpenLinkDeps> = {}): Ope
   release: '6.8.0-generic',
   env: {},
   chromebook: () => false,
-  run: async (argv, stdin = '') => {
+  run: async (argv, stdin) => {
     ran.push(argv)
     given = stdin
     return { code, stdout: 'true\n' }
+  },
+  start: async (argv) => {
+    ran.push(argv)
+    return code
   },
   removeLater: (file) => void later.push(file),
   direct: async (link) => void direct.push(link),
@@ -83,6 +87,55 @@ test.each([
   await openLink(LINK, root, deps)
   expect(direct).toEqual([LINK])
   expect(existsSync(folder)).toBe(false)
+})
+
+/** A real `xdg-open` that is this script, on PATH while `run` runs. `$PIDS` is a file for the browser's pid. */
+async function withOpener(script: string, run: (pid: () => Promise<number>) => Promise<void>): Promise<void> {
+  const bin = join(root, 'bin')
+  const pids = join(root, 'pids')
+  await mkdir(bin)
+  writeFileSync(join(bin, 'xdg-open'), `#!/bin/sh\nPIDS='${pids}'\n${script}\n`, { mode: 0o755 })
+  const { PATH } = process.env
+  process.env.PATH = `${bin}:${PATH}`
+  const pid = async () => {
+    while (!existsSync(pids) || readFileSync(pids, 'utf8') === '') await Bun.sleep(5)
+    return Number(readFileSync(pids, 'utf8'))
+  }
+  try {
+    await run(pid)
+  } finally {
+    process.env.PATH = PATH
+    if (existsSync(pids)) process.kill(await pid(), 'SIGKILL')
+  }
+}
+
+describe.skipIf(process.platform === 'win32')('a real opener', () => {
+  const real = () => on('linux', { run: realOpenLinkDeps.run, start: realOpenLinkDeps.start })
+
+  test('that starts a browser is not waited for until the browser is closed', () =>
+    withOpener('sleep 30 & echo $! > "$PIDS"', async (pid) => {
+      const began = performance.now()
+      await openLink(LINK, root, real())
+      expect(performance.now() - began).toBeLessThan(2000)
+      process.kill(await pid(), 0)
+    }))
+
+  test('that becomes the browser is not either, and a Ctrl+C is not for it', () =>
+    withOpener('echo $$ > "$PIDS"; exec sleep 30', async (pid) => {
+      const began = performance.now()
+      await openLink(LINK, root, real())
+      expect(performance.now() - began).toBeLessThan(6000)
+      // The terminal sends a Ctrl+C to the group of the command, and the browser is in one of its own.
+      const said = Bun.spawnSync(['ps', '-o', 'pgid=', '-p', String(await pid())]).stdout.toString()
+      expect(Number(said)).toBe(await pid())
+      expect(readdirSync(folder)).toHaveLength(1)
+    }))
+
+  test('that finds no browser is told', () =>
+    withOpener('exit 3', async () => {
+      expect(await openLink(LINK, root, real()).catch(String)).toContain('xdg-open exited with 3')
+      expect(readdirSync(folder)).toEqual([])
+    }))
 })
 
 test('the file goes at once when no browser opens, and an old one at the next run', async () => {

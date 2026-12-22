@@ -10,7 +10,7 @@ import { join } from 'node:path'
 import { ensureGitignored } from '../config'
 import { CliError } from '../errors'
 import { childEnv } from '../ship/env'
-import { openInBrowser } from './console'
+import { openInBrowser, startOpener } from './console'
 
 /** For a browser that still has to start. */
 const KEEP_SECONDS = 120
@@ -23,7 +23,10 @@ export interface OpenLinkDeps {
   env: Record<string, string | undefined>
   /** Linux in a Chromebook. */
   chromebook: () => boolean
-  run: (argv: string[], stdin?: string) => Promise<{ code: number; stdout: string }>
+  /** Runs a program to its end. Not for one that starts a browser: that would hold standard output open. */
+  run: (argv: string[], stdin: string) => Promise<{ code: number; stdout: string }>
+  /** Starts an opener. Gives its exit code, or 0 when it still runs after a few seconds. */
+  start: (argv: string[]) => Promise<number>
   /** Removes the file later, also when Torq has ended by then. */
   removeLater: (file: string) => void
   /** Opens the link itself. */
@@ -35,7 +38,7 @@ export const realOpenLinkDeps: OpenLinkDeps = {
   release: release(),
   env: process.env,
   chromebook: () => existsSync('/dev/.cros_milestone'),
-  run: async (argv, stdin = '') => {
+  run: async (argv, stdin) => {
     const child = Bun.spawn(argv, {
       env: childEnv(process.env),
       stdin: new Blob([stdin]),
@@ -45,6 +48,7 @@ export const realOpenLinkDeps: OpenLinkDeps = {
     const [stdout, code] = await Promise.all([new Response(child.stdout).text(), child.exited])
     return { code, stdout }
   },
+  start: startOpener,
   removeLater: (file) =>
     Bun.spawn(['sh', '-c', `sleep ${KEEP_SECONDS}; rm -f -- "$0"`, file], {
       env: childEnv(process.env),
@@ -102,7 +106,7 @@ export async function openLink(link: string, root: string, deps: OpenLinkDeps = 
   try {
     await writeFile(file, page(link), { mode: 0o600, flag: 'wx' })
     deps.removeLater(file)
-    const { code } = await deps.run(['xdg-open', file])
+    const code = await deps.start(['xdg-open', file])
     if (code !== 0) throw new CliError(`xdg-open exited with ${code}`)
   } catch (error) {
     await rm(file, { force: true })
