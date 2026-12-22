@@ -57,10 +57,12 @@ const torq = (label: string, args: string[]) => sh(label, [app.torq, 'sim', ...a
 await torq('torq sim setup', ['setup', '--accept-android-licenses', '--image', 'google_apis'])
 
 // The variants of the app: an app of one orientation, and an app whose theme lets the page below shine through.
-type Variant = 'plain' | 'landscape' | 'translucent'
+type Variant = 'plain' | 'standard' | 'landscape' | 'translucent'
 const main = join(app.root, 'android/app/src/main')
 const VARIANTS: [Variant, string, string, string][] = [
   ['plain', '', '', ''],
+  // An app whose activity has no launch mode, which Android starts in a task by other rules.
+  ['standard', 'AndroidManifest.xml', 'android:launchMode="singleTask"', 'android:launchMode="standard"'],
   [
     'landscape',
     'AndroidManifest.xml',
@@ -185,10 +187,11 @@ const drawn = async (within: number, wide = false): Promise<{ after: number; see
   return null
 }
 const pidOf = async (name: string): Promise<string> =>
-  (await dev('ps -A -o PID,NAME'))
+  // Android 7's `ps` has other columns, and takes no options.
+  (await dev(API < 26 ? 'ps' : 'ps -A -o USER,PID,NAME'))
     .split('\n')
     .map((line) => line.trim().split(/\s+/))
-    .find((line) => line[1] === name)?.[0] ?? ''
+    .find((line) => line.at(-1) === name)?.[1] ?? ''
 const mark = (text: string) => dev(`log -t TorqSpike "${text}"`)
 const lockState = async () =>
   /mLockTaskModeState=(\w+)/.exec(await dev('dumpsys activity activities'))?.[1] ?? 'unknown'
@@ -236,32 +239,24 @@ async function homeInFilm(film: string): Promise<{ note: string; seen: boolean |
   }
 }
 
-type Trick = 'plain' | 'landscape' | 'translucent' | 'late-second' | 'kiosk' | 'kiosk-sleep'
+type Trick = 'plain' | 'landscape' | 'translucent' | 'late-second' | 'kiosk' | 'kiosk-again' | 'kiosk-sleep'
 type Step = [Variant, Trick, number, number]
-const old = (steps: Step[]): Step[] => (API < 30 ? steps : [])
-const freezes = (steps: Step[]): Step[] => (API >= 31 ? steps : [])
 const PLAN: Step[] = [
-  ['landscape', 'landscape', 7, 5],
-  ['landscape', 'landscape', 9, 3],
+  ['landscape', 'landscape', 7, 2],
   ['translucent', 'translucent', 7, 3],
-  ['translucent', 'translucent', 0, 2],
-  ...old([
-    ['translucent', 'translucent', 12, 3],
-    ['translucent', 'translucent', 10, 1],
-  ]),
-  ['plain', 'plain', 7, 3],
-  ['plain', 'plain', 0, 2],
-  ...old([['plain', 'plain', 12, 3]]),
-  ...freezes([
-    ['plain', 'late-second', 7, 4],
-    ['plain', 'late-second', 8, 4],
-  ]),
+  ['translucent', 'translucent', 12, 3],
+  ['plain', 'plain', 7, 2],
+  ['plain', 'plain', 12, 2],
   ['plain', 'kiosk', 7, 4],
-  ['plain', 'kiosk', 0, 4],
-  ...old([['plain', 'kiosk', 11, 4]]),
-  ['plain', 'kiosk-sleep', 7, 5],
-  ['plain', 'kiosk-sleep', 8, 5],
-  ...old([['plain', 'kiosk-sleep', 11, 4]]),
+  ['plain', 'kiosk', 0, 3],
+  ['plain', 'kiosk', 11, 4],
+  ['plain', 'kiosk-again', 7, 4],
+  ['plain', 'kiosk-again', 11, 2],
+  ['plain', 'kiosk-sleep', 7, 3],
+  ['plain', 'kiosk-sleep', 11, 4],
+  ['standard', 'kiosk', 7, 2],
+  ['standard', 'kiosk', 11, 4],
+  ['standard', 'kiosk-sleep', 11, 2],
 ]
 const rows = new Map<string, { all: number; bad: number; missed: number }>()
 const until = Date.now() + MINUTES * 60_000
@@ -285,11 +280,11 @@ for (const [variant, trick, mode, times] of PLAN) {
     const said = await dev(`dpm set-device-owner ${APP}/com.margelo.nitro.torq.reactnative.SpikeAdmin`)
     console.log('device owner:', said.slice(0, 300))
   }
-  const key = `${trick} mode ${mode}`
+  const key = `${trick}${variant === 'standard' ? ' standard' : ''} mode ${mode}`
   const row = { all: 0, bad: 0, missed: 0 }
   rows.set(key, row)
   for (let round = 1; round <= times && Date.now() < until; round++) {
-    const name = `${trick}-m${mode}-${round}`
+    const name = `${key.replace(' mode ', '-m').replace(' ', '-')}-${round}`
     const problems: string[] = []
     const missed: string[] = []
     const notes: string[] = []
@@ -302,7 +297,12 @@ for (const [variant, trick, mode, times] of PLAN) {
     await dev('input keyevent WAKEUP; wm dismiss-keyguard; input keyevent HOME')
     await Bun.sleep(1500)
     await dev('logcat -b all -c; logcat -b events -c; logcat -c')
-    const films = trick === 'translucent' || trick === 'plain' || (trick === 'landscape' && round === 1)
+    const films =
+      trick === 'translucent' ||
+      trick === 'plain' ||
+      trick === 'kiosk' ||
+      trick === 'kiosk-again' ||
+      (trick === 'landscape' && round === 1)
     const film = films
       ? raw(['shell', 'screenrecord --time-limit 60 --size 606x1280 /sdcard/spike.mp4'], 90_000)
       : undefined
@@ -356,17 +356,22 @@ for (const [variant, trick, mode, times] of PLAN) {
     }
 
     if (kiosk) {
-      await dev('am broadcast -a dev.torq.spike.LOCK -p com.helloworld')
+      await dev(`am broadcast -a dev.torq.spike.LOCK -p ${APP} --ez always ${trick === 'kiosk-again'}`)
       await Bun.sleep(2500)
       if ((await lockState()) !== 'LOCKED') missed.push(`the lock was ${await lockState()} before the restart`)
     }
-    if (trick === 'kiosk') {
+    if (trick === 'kiosk' || trick === 'kiosk-again') {
+      const watching = dev(
+        `p=; n=0; while [ $n -lt 80 ]; do s=$(dumpsys activity activities | grep -o 'mLockTaskModeState=[A-Z_]*' | head -1); [ "$s" != "$p" ] && log -t TorqSpike "$s"; p=$s; n=$((n+1)); done; log -t TorqSpike "looked $n times"`,
+      )
+      await Bun.sleep(600)
       await restart(mode)
       await Bun.sleep(2500)
       if ((await drawn(15_000)) === null) problems.push('not drawn')
       const state = await lockState()
       if (state !== 'LOCKED') problems.push(`the lock is ${state}`)
-      await Bun.sleep(3000)
+      await watching
+      await Bun.sleep(1000)
     }
     if (trick === 'kiosk-sleep') {
       const pid = await pidOf(APP)
@@ -419,6 +424,7 @@ for (const [variant, trick, mode, times] of PLAN) {
     // A page is often still closing at the first look.
     if ((await pagesLeft()).length > 0) await Bun.sleep(3000)
     const left = await pagesLeft()
+    if (film !== undefined) await dev('pkill -INT screenrecord')
     if (left.length > 0 && !kiosk) {
       await dev('input keyevent HOME')
       await Bun.sleep(3000)
@@ -449,6 +455,12 @@ for (const [variant, trick, mode, times] of PLAN) {
       notes.push(`frozen ${froze.length}, thawed ${thawed.length} before the second restart`)
       if (!notes.some((note) => note.endsWith('cgroup.freeze 1'))) missed.push('the page process was not frozen')
     }
+    if ((trick === 'kiosk' || trick === 'kiosk-again') && asked >= 0) {
+      const time = (line: string) => Date.parse(`2026-${line.slice(0, 18).replace(' ', 'T')}Z`)
+      const states = lines.slice(asked).filter((line) => /TorqSpike: (mLockTaskModeState|lock |looked)/.test(line))
+      const zero = time(lines[asked]!)
+      notes.push(states.map((line) => `${time(line) - zero} ms ${line.replace(/^.*TorqSpike: (mLockTaskModeState=)?/, '')}`).join(', ')) // prettier-ignore
+    }
     if (trick === 'kiosk-sleep' && asked >= 0) {
       const died = find(new RegExp(`am_proc_died.*\\b${oldPid}\\b|\\(pid ${oldPid}\\) has died`), asked)
       const off = find(/TorqSpike: hold over interactive=false/, asked)
@@ -471,6 +483,13 @@ for (const [variant, trick, mode, times] of PLAN) {
         notes.push(home.note)
         if (home.seen === true) problems.push('the home screen showed')
       }
+    }
+    if (trick === 'kiosk') {
+      await dev('logcat -c')
+      await dev('input keyevent BACK')
+      await Bun.sleep(3500)
+      const again = (await dev('logcat -d -b all')).split('\n').filter((line) => /START u0 .*helloworld/.test(line))
+      notes.push(`after BACK: ${(await front()).text}, app drawn ${isApp(await picture())}, lock ${await lockState()}, ${again.length} starts`) // prettier-ignore
     }
     const verdict = missed.length > 0 ? 'missed' : problems.length > 0 ? 'bad' : 'good'
     if (verdict !== 'good') row[verdict]++

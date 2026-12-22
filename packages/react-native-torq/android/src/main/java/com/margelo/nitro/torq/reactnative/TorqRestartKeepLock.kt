@@ -117,7 +117,8 @@ class TorqRestartKeepLock : Activity() {
    * first locked task: then this page stays, and starts the app whenever the user would see the page.
    */
   private fun leave() {
-    if (ownTask) finishAndRemoveTask() else finish()
+    // The spike: before Android 9 this page is the first activity of the locked task, and Android refuses with a message.
+    if (ownTask) finishAndRemoveTask() else if (Build.VERSION.SDK_INT >= 28) finish()
     if (!isFinishing) steps.keptOpen()
   }
 
@@ -170,9 +171,12 @@ class TorqRestartKeepLock : Activity() {
       val launch =
         context.packageManager.getLaunchIntentForPackage(context.packageName)
           ?: throw IllegalStateException("the app has no launch intent")
-      launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
-      // The spike: before Android 9 the lock ends when a start clears the locked task.
-      if (ownTask || Build.VERSION.SDK_INT >= 28) launch.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK)
+      // The spike: before Android 9 the lock ends when a start clears the locked task. So the app starts on top of the
+      // page there, with no NEW_TASK either: Android would only bring the task to the front for a `standard` activity.
+      launch.flags =
+        if (ownTask || Build.VERSION.SDK_INT >= 28)
+          launch.flags or Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION
+        else Intent.FLAG_ACTIVITY_NO_ANIMATION
       val restart =
         Intent(context, TorqRestartKeepLock::class.java)
           // Two pages would slide in otherwise, this one and the app.

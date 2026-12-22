@@ -51,6 +51,19 @@ private fun hold(context: Context) = File(context.filesDir, "spike-hold")
 
 private fun watch(context: Context) = File(context.filesDir, "spike-watch")
 
+private fun always(context: Context) = File(context.filesDir, "spike-always")
+
+private fun lock(activity: Activity) {
+  try {
+    val policy = activity.getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
+    policy.setLockTaskPackages(ComponentName(activity, SpikeAdmin::class.java), arrayOf(activity.packageName))
+    activity.startLockTask()
+    Log.i(TAG, "lock asked")
+  } catch (error: Exception) {
+    Log.w(TAG, "lock refused: ${error.message}")
+  }
+}
+
 /** In the app's process: does what a broadcast from the computer asks. */
 class SpikeProvider : SpikeNothing() {
   override fun onCreate(): Boolean {
@@ -59,7 +72,10 @@ class SpikeProvider : SpikeNothing() {
     val receiver =
       object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-          if (intent.action == "dev.torq.spike.LOCK") return lock()
+          if (intent.action == "dev.torq.spike.LOCK") {
+            if (intent.getBooleanExtra("always", false)) always(app).writeText("1") else always(app).delete()
+            return lock(TorqLaunchGate.resumedActivity ?: return)
+          }
           val mode = intent.getIntExtra("mode", 7)
           if (intent.getBooleanExtra("hold", false)) hold(app).writeText("1") else hold(app).delete()
           if (intent.getBooleanExtra("watch", false)) watch(app).writeText("1") else watch(app).delete()
@@ -82,15 +98,27 @@ class SpikeProvider : SpikeNothing() {
             }
             .start()
         }
-
-        private fun lock() {
-          val activity = TorqLaunchGate.resumedActivity ?: return
-          val policy = activity.getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
-          policy.setLockTaskPackages(ComponentName(activity, SpikeAdmin::class.java), arrayOf(activity.packageName))
-          activity.startLockTask()
-          Log.i(TAG, "lock asked")
-        }
       }
+    // A kiosk app that locks itself each time it is in front.
+    (app as Application).registerActivityLifecycleCallbacks(
+      object : Application.ActivityLifecycleCallbacks {
+        override fun onActivityCreated(activity: Activity, state: Bundle?) {}
+
+        override fun onActivityStarted(activity: Activity) {}
+
+        override fun onActivityResumed(activity: Activity) {
+          if (always(app).exists()) lock(activity)
+        }
+
+        override fun onActivityPaused(activity: Activity) {}
+
+        override fun onActivityStopped(activity: Activity) {}
+
+        override fun onActivitySaveInstanceState(activity: Activity, state: Bundle) {}
+
+        override fun onActivityDestroyed(activity: Activity) {}
+      }
+    )
     val filter = IntentFilter("dev.torq.spike.RESTART").apply { addAction("dev.torq.spike.LOCK") }
     if (Build.VERSION.SDK_INT >= 33) app.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
     else app.registerReceiver(receiver, filter)
