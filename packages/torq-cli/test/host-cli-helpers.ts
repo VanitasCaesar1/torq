@@ -153,7 +153,7 @@ export async function torq(
     argv,
     {
       cwd: root,
-      env: { TORQ_EXPERIMENTAL_SIM: '1', PATH: '/usr/bin', HOME: root, ...env },
+      env: { PATH: '/usr/bin', HOME: root, ...env },
       out: (line) => out.push(line),
       err: (line) => err.push(line),
       fetch: globalThis.fetch,
