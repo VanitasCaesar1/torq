@@ -3,28 +3,26 @@ title: Sims for agents
 description: "Let an AI agent use your app on an Android emulator that runs on your own server."
 ---
 
-{/* Draft. `torq sim agent` is not released: it answers only with `TORQ_EXPERIMENTAL_SIM=1`, and needs a
-[sim host](/docs/sim-host). */}
+An agent that changes your app can also try the change: check the update on a sim, tap through the app, look at the screen, and send you a link to watch. The sim runs on a [sim host](/docs/sim-host), a Linux server of yours, so the machine the agent works on needs no emulator. It still needs your checkout, and either JDK 17 or later with the Android SDK or a sim build passed with `--build`.
 
-An agent that changes your app can also try the change: check the update on a sim, tap through the app, look at the screen, and send you a link to watch. The sim runs on a [sim host](/docs/sim-host), a Linux server of yours, so the machine the agent works on needs no emulator.
-
-The commands on this page need the switch:
-
-```sh
-export TORQ_EXPERIMENTAL_SIM=1
-```
+The commands on this page are written as `torq`. In your app, run them as `bunx torq`.
 
 ## Get a sim
 
-Check the update and keep the sim open:
+[Set up a sim host](/docs/sim-host#set-it-up) once. Then check the update and keep the sim open:
 
 ```sh
 torq sim check --host vps --keep
 ```
 
-It prints the session, such as `vps/7f3k`. On a host with an address of its own it also prints a link for you to watch. The sim is locked until the check has its result.
+It prints the session, such as `vps/7f3k`. On a host saved with its [`https` address](/docs/sim-host#save-an-https-host) it also prints a link for you to watch. The sim is locked until the check has its result.
 
-An agent on a machine of its own needs [a token of its own](/docs/sim-host#tokens), made with `torq sim-host token vps --agent`.
+An agent on a machine of its own needs [a token of its own](/docs/sim-host#tokens) and an [`https` host](/docs/sim-host#with-a-domain). Make the token with `torq sim-host token vps --agent` on your computer. In the agent's checkout, save the host and check:
+
+```sh
+TORQ_SIM_TOKEN=<token> torq sim-host add web https://sims.example.com
+torq sim check --host web --keep
+```
 
 ## Give it to the agent
 
@@ -32,7 +30,7 @@ An agent on a machine of its own needs [a token of its own](/docs/sim-host#token
 torq sim agent vps/7f3k
 ```
 
-It prints a token and three commands. The agent runs them in its own shell, with [agent-device](https://github.com/callstack/agent-device), an open-source tool that drives phones and emulators for agents. The first connects, the second opens your app, and the third says what is on the screen. After that, some examples:
+Run it yourself and paste the output to the agent, or let an agent in your checkout run it. It prints two `export` lines with a token, and three commands. The agent runs them in its own shell (set both variables again if each command gets a new shell), with [agent-device](https://github.com/callstack/agent-device), an open-source tool that drives phones and emulators for agents. The first connects, the second opens your app, and the third says what is on the screen. After that, some examples:
 
 ```sh
 npx agent-device@0.22.8 press 'label="Sign in"'
@@ -49,7 +47,7 @@ Over SSH, a small tunnel process stays on your computer until the session ends, 
 
 ### With MCP
 
-`torq sim agent vps/7f3k --json` prints the same as fields. `mcp` is an entry for an agent that takes MCP servers.
+`torq sim agent vps/7f3k --json` prints the same as fields. Put its `mcp` entry in the MCP configuration of your agent. It holds this session's token, so each session needs a new one.
 
 ## What an agent may do
 
@@ -62,7 +60,7 @@ Over SSH, a small tunnel process stays on your computer until the session ends, 
 
 Four requests of a session run at once. A fifth is told to try again.
 
-One agent uses a sim at a time. A second one on the command line is refused until the first runs `close`, or 5 minutes pass. An agent that uses MCP holds the sim until it runs `close`, so tell it to do that at the end.
+On the command line, one agent uses a sim at a time: a second one is refused until the first runs `close`, or 5 minutes pass. Agents that use MCP on one session are not kept apart, so give a session to one. An MCP agent that does not run `close` keeps the command line out until the session ends.
 
 ## When you take over
 

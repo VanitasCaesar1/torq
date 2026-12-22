@@ -6,22 +6,26 @@ What changed in each version of `torq-cli`, `nitro-ui-torq` and `react-native-to
 
 ## Unreleased
 
+Sims. `torq sim check` tries your update on a real Android build before any user gets it, on an emulator or a phone, and says whether it is healthy. A sim host, a Linux server of your own, runs the emulator for computers that can't, with a live page where you, or an AI agent, can use the app. Android only. Your Torq server needs no upgrade and has no new migration: a check never asks it anything.
+
+### Added
+
+- CLI: `torq sim check` builds this checkout's update, installs a sim build of the app on an emulator or a phone, publishes the update to a Torq server of its own on the same machine, and says whether it is healthy, was rolled back or refused, or could not be decided, and why. It reads no signing key of yours and publishes nothing. It records the screen, keeps the app's log and any crash record, and writes `report.html` and `summary.md`. `--also` tries the rollback, dark mode, large text, landscape and no network after a healthy result, and `--then` runs a command while the app is open. See [Simulators](https://torq.vestapowered.in/docs/sims/) (docs/designs/simulators.md)
+- CLI: `torq sim build` makes the sim build, an Android Release build that trusts only a key made for it and asks only `127.0.0.1` for updates. `torq binaries register`, `torq submit upload` and `torq build` refuse one
+- CLI: on x86_64 Linux, `torq sim doctor` says whether a machine can run an Android emulator, and `torq sim setup` downloads Google's, pinned, after its licence is accepted. `torq sim check` without `--serial` starts one and stops it at the end, `--keep` leaves it running, and `torq sim list` and `torq sim stop` show and end them. The next run removes what a killed one left
+- CLI: `torq publish --require-check <result.json>` publishes only when that `torq sim check` passed and was of the Android update being published, and refuses anything else before it signs or sends
+- CLI: `torq sim-host init`, `add`, `list`, `remove` and `token` set up a sim host, a Linux machine of your own with KVM that runs the emulator in Docker from the `torq-sim` image, and `torq sim check --host <name>` runs the check there. The update is built and signed on your machine, and its keys stay there. `torq sim list`, `stop`, `files` and `doctor --host` work with its sessions, and the host records them. See [Sim host](https://torq.vestapowered.in/docs/sim-host/) (docs/designs/sim-host.md)
+- CLI: `torq sim open` opens the live page of a sim on a host, where you see the screen as it moves and can take over, and `torq sim share` prints a link with which others can watch
+- CLI: `torq sim agent` lets an AI agent use a sim on a host with agent-device: it prints a token for that one session and what to run with it, as commands and as an MCP entry. A person can take over at any time. See [Sims for agents](https://torq.vestapowered.in/docs/sims-for-agents/)
+
 ### Fixed
 
 - CLI: `torq move` in a place without a terminal says how to give the account id or the key, instead of naming `torq login --token-stdin`
 
 ### Internal
 
-- CLI: the bundle builders return a hash of the app's code without the release id line and take a `prelude`, and `publish`'s manifest signing and asset upload can be called from another command (docs/designs/simulators.md)
-- CLI: `torq sim build` makes an Android build that trusts only a key made for it and asks only `127.0.0.1` for updates, and `binaries register`, `submit` and `build` refuse such a build. The command answers only with `TORQ_EXPERIMENTAL_SIM=1` (docs/designs/simulators.md)
-- CLI: `torq sim check --serial <id>` tries this checkout's update on an emulator or a phone, against a Torq server on the same machine, and says whether it is healthy. It answers only with `TORQ_EXPERIMENTAL_SIM=1` (docs/designs/simulators.md)
-- CLI: `torq sim check` records the screen, keeps the app's log and any crash record, and writes `report.html` and `summary.md`. `--also` tries the rollback, dark mode, large text, landscape and no network after a healthy result, and `--then` runs a command while the app is open. The package grows by about 1 MB for the screen recorder (docs/designs/simulators.md)
-- CLI: `torq sim doctor` says whether a machine can run an Android emulator, and `torq sim setup` downloads Google's, pinned, after its licence is accepted. `torq sim check` without `--serial` starts one and stops it at the end, `--keep` leaves it running, and `torq sim list` and `torq sim stop` show and end them. The next run removes what a killed one left. The commands answer only with `TORQ_EXPERIMENTAL_SIM=1` (docs/designs/simulators.md)
-- CLI: `torq publish --require-check <result.json>` publishes only when that `torq sim check` passed and was of the Android update being published, and refuses anything else before it signs or sends. The option answers only with `TORQ_EXPERIMENTAL_SIM=1` (docs/designs/simulators.md)
-- CLI: `torq sim-host init`, `add`, `list`, `remove` and `token` set up a sim host, a Linux machine of your own that runs the emulator in Docker, and `torq sim check --host <name>` runs the check there: the update is built and signed on your machine, and its keys stay there. `torq sim list`, `stop`, `files` and `doctor --host` work with its sessions. The commands answer only with `TORQ_EXPERIMENTAL_SIM=1`, and the image is not published yet (docs/designs/sim-host.md)
-- CLI: a sim host records a check's screen and all of a kept session, writes a report of the whole session, and has the server side of its live view: the video, links that watch or drive, and a person's taps, text and settings. It answers only with `TORQ_EXPERIMENTAL_SIM=1` (docs/designs/sim-host.md)
-- CLI: `torq sim agent` lets an AI agent use a sim on a host with agent-device: it prints a token for that one session and what to run with it, as commands and as an MCP entry. A person can take over at any time. It answers only with `TORQ_EXPERIMENTAL_SIM=1` (docs/designs/sim-host.md)
-- CLI: `torq sim open` opens the live page of a sim on a host, where a person can take over, for a session that is there or a new one without a check, and `torq sim share` prints a link to watch it. `torq sim check --host` prints one before the check starts. The commands answer only with `TORQ_EXPERIMENTAL_SIM=1` (docs/designs/sim-host.md)
+- CLI: the bundle builders return a hash of the app's code without the release id line and take a `prelude`, and `publish`'s manifest signing and asset upload can be called from another command
+- CLI: the package grows by about 1 MB for the screen recorder
 
 ## 0.6.2 - 2026-12-21
 

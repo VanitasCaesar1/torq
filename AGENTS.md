@@ -9,6 +9,14 @@ Over-the-air JavaScript updates for NitroUI and React Native apps, self-hosted o
 account. The CLI signs and publishes bundles to a Worker; the native module on the device verifies them, runs them, and
 falls back to the last good bundle when an update fails in its first 5 seconds.
 
+## Sims
+
+`torq sim` checks an update on a real Android build, on an emulator, a phone or a sim host (`torq sim-host`, a Linux
+server of the developer's). The code is in `packages/torq-cli/src/sim` and `src/commands/sim*.ts`, the live page in
+`packages/torq-dashboard/src/sim`, and the host's image in `packages/torq-cli/docker/sim`. `scripts/sim-proof.ts` and
+`scripts/sim-host-proof.ts` prove them on real emulators in CI (Linux with KVM). The designs are
+`docs/designs/simulators.md` and `docs/designs/sim-host.md`.
+
 ## Map
 
 - `packages/torq-protocol`: manifest format, signing, shared types. Private; bundled into the CLI.
@@ -79,7 +87,7 @@ These are deliberate. Do not relax them without a change to `docs/designs/torq.m
   server, prints it, logs it or puts it in `--json` output, and child processes Torq starts run without Torq's own
   secrets in their environment. The one exception is `torq credentials export --ci`, which writes only to a pipe or
   a file, never to a terminal.
-- A sim build (docs/designs/simulators.md, not built yet) trusts only the throwaway key made for it and asks only
+- A sim build (docs/designs/simulators.md) trusts only the throwaway key made for it and asks only
   `127.0.0.1` for updates. `torq binaries register`, `torq submit upload` and `torq build` refuse one. Its key may
   travel with it; no `torq sim` command reads the developer's signing key or the admin token of their Torq server.
 
