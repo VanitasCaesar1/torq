@@ -752,7 +752,13 @@ async function collectFindings(
     if (rn !== null) {
       // Section 8, step 1 without the console: the fingerprint, the engine check, hermesc and its bytecode version.
       identity = await rnIdentity({ root, config, platform }, rn.deps, { lenient: rn.lenient })
-      result = { frameworkId: identity.frameworkId, requires: NO_REQUIREMENTS, bytecode: new Uint8Array(0), fonts: [] }
+      result = {
+        frameworkId: identity.frameworkId,
+        requires: NO_REQUIREMENTS,
+        bytecode: new Uint8Array(0),
+        codeSha256: '',
+        fonts: [],
+      }
     } else {
       const { app, nitro: resolved, deps } = nitro as NitroSetup
       result = await buildBundle(
@@ -902,6 +908,7 @@ async function collectFindings(
       item.rn.build = build
       Object.assign(item, {
         bytecode: build.bytecode,
+        codeSha256: build.codeSha256,
         requires: { ...NO_REQUIREMENTS, reportsFrames: build.reportsFrames, hasAssetsMarker: build.hasAssetsMarker },
         ...(build.sourceMap ? { sourceMap: build.sourceMap } : {}),
         ...(build.mapError !== undefined ? { mapError: build.mapError } : {}),
@@ -1420,6 +1427,17 @@ export async function releaseManifest(
   }
 }
 
+/** The manifest of one built platform as the canonical text the server stores, checked and signed. */
+export async function signedRelease(
+  item: Parameters<typeof releaseManifest>[0],
+  fields: Parameters<typeof releaseManifest>[1],
+  privatePem: string,
+): Promise<{ text: string; signature: string }> {
+  const text = canonicalManifest(await releaseManifest(item, fields))
+  parseManifest(text)
+  return { text, signature: await signManifest(text, privatePem) }
+}
+
 /** The `doctor` lines of one React Native platform: the fingerprint, hermesc, the bundle command and the checks. */
 function rnDoctorLines(root: string, item: Built, rn: RnPart, config: TorqConfig): string[] {
   const p = item.platform
@@ -1644,7 +1662,10 @@ async function inPool<T>(items: T[], limit: number, run: (item: T) => Promise<vo
  * then `PUT ?kind=list`, whose 201 or 200 is the proof the list is stored. Returns the report line. Each call retries a
  * network error or a 5xx twice (`retryUpload`), and a file or the list also a 400 `hash_mismatch`.
  */
-async function uploadAssets(api: AssetsApi, item: Built & { assets: CollectedAssets }): Promise<string> {
+export async function uploadAssets(
+  api: AssetsApi,
+  item: Pick<Built, 'platform'> & { assets: CollectedAssets },
+): Promise<string> {
   const { assets } = item
   try {
     const asked = [...new Set([...assets.shipped.map((file) => file.sha256), assets.sha256])]
@@ -2025,17 +2046,15 @@ async function publishRun(
   // published on one platform and missing on the other.
   const signed: { item: Built; text: string; signature: string }[] = []
   for (const item of built) {
-    const manifest = await releaseManifest(item, {
+    const fields = {
       keyId: keyId as string,
       appId: config.appId,
       channel,
       createdAt: new Date().toISOString(),
       message: options.message,
       critical: options.critical,
-    })
-    const text = canonicalManifest(manifest)
-    parseManifest(text)
-    const signature = await signManifest(text, privatePem as string)
+    }
+    const { text, signature } = await signedRelease(item, fields, privatePem as string)
     // The list is stored before the release that names it, so a device that is offered the release can read it.
     if (item.assets !== null)
       ctx.out(await uploadAssets(assetsApi as AssetsApi, item as Built & { assets: CollectedAssets }))

@@ -9,7 +9,13 @@ import type { IndexMap } from '../src/bundle/maps'
 import type { SplitFont, SplitRequest } from '../src/bundle/split'
 import { AdminApi } from '../src/api'
 import { readTorqConfig } from '../src/config'
-import { publishOptions, runPublish, statementBehind, type PublishOptions } from '../src/commands/publish'
+import {
+  publishOptions,
+  runPublish,
+  signedRelease,
+  statementBehind,
+  type PublishOptions,
+} from '../src/commands/publish'
 import { parseCommand } from '../src/args'
 import { UPLOAD_WAIT } from '../src/upload-retry'
 import { realCliDeps, runCli } from '../src/cli'
@@ -166,6 +172,22 @@ beforeAll(async () => {
 afterAll(() => server.stop(true))
 
 const env = { TORQ_ADMIN_TOKEN: 'secret' }
+
+test('signedRelease gives manifest text that parses, with a signature that verifies', async () => {
+  const keys = await generateKeyPair()
+  const item = {
+    releaseId: Bun.randomUUIDv7(),
+    platform: 'android' as const,
+    framework: 'nitro-ui' as const,
+    frameworkId: FRAMEWORK_ID,
+    bytecode: fakeBytecode,
+    requires: { classes: [], images: [], fonts: [], reportsFrames: false, hasAssetsMarker: false },
+  }
+  const fields = { keyId: keys.keyId, appId: 'myapp', channel: 'production', createdAt: new Date().toISOString() }
+  const { text, signature } = await signedRelease(item, fields, keys.privatePem)
+  expect(parseManifest(text)).toMatchObject({ id: item.releaseId, appId: 'myapp', frameworkId: FRAMEWORK_ID })
+  expect(await verifyManifest(text, signature, keys.publicSpkiBase64)).toBe(true)
+})
 
 describe('publish', () => {
   test('builds, signs and uploads one release per platform', async () => {

@@ -4,7 +4,7 @@ import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { originalPositionFor, TraceMap } from '@jridgewell/trace-mapping'
-import { canonicalManifest, generateKeyPair } from 'torq-protocol'
+import { canonicalManifest, generateKeyPair, sha256Hex } from 'torq-protocol'
 import { ENGINE } from 'torq-rn-fingerprint'
 import { compileBytecode, findRnHermesc, hermescBytecodeVersion } from '../src/bundle/hermes'
 import {
@@ -23,8 +23,10 @@ import { makeContext } from './helpers'
 import {
   ADMIN_TOKEN,
   binaryRow,
+  BUNDLE_WITH_CLIENT,
   fakeRnDeps,
   frameworkEntry,
+  hermesBytes,
   installTorqPackage,
   makeRnApp,
   RN_ID,
@@ -134,6 +136,41 @@ describe('the source map', () => {
     const built = await build(deps, { sourceMap: false })
     expect(built.sourceMap).toBeUndefined()
     expect(calls.compile[0]?.options.sourceMap).toBe(false)
+  })
+})
+
+describe('the code hash and the prelude', () => {
+  test('the hash ignores the release id and the prelude, and changes with the code', async () => {
+    const hash = async (bundleCode?: string, overrides: Record<string, unknown> = {}) =>
+      (await build(fakeRnDeps({ bundleCode }).deps, overrides)).codeSha256
+    const plain = await hash()
+    expect(plain).toBe(await sha256Hex(BUNDLE_WITH_CLIENT))
+    expect(await hash(undefined, { releaseId: 'rel-2' })).toBe(plain)
+    expect(await hash(undefined, { prelude: 'first();\n' })).toBe(plain)
+    expect(await hash(undefined, { store: true })).toBe(plain)
+    expect(await hash(`${BUNDLE_WITH_CLIENT}more()\n`)).not.toBe(plain)
+  })
+
+  test('the prelude is compiled after the banner, and the map counts its lines', async () => {
+    let compiled = ''
+    const { deps } = fakeRnDeps({
+      compile: async (_hermesc, code) => {
+        compiled = code
+        // Bytecode offset 0 comes from the fourth line of the compiled code: Metro's line 1.
+        const map = { version: 3, sources: ['main.js'], names: [], mappings: 'AAGA' }
+        return { bytecode: hermesBytes(), map: JSON.stringify(map) }
+      },
+    })
+    const built = await build(deps, { prelude: 'first();\nsecond();' })
+    expect(compiled).toBe(`globalThis.__torqUpdateId="rel-1";\nfirst();\nsecond();\n${BUNDLE_WITH_CLIENT}`)
+    const map = JSON.parse(new TextDecoder().decode(Bun.gunzipSync(built.sourceMap as Uint8Array<ArrayBuffer>)))
+    expect(originalPositionFor(new TraceMap(map), { line: 1, column: 0 })).toMatchObject({ source: 'App.js', line: 1 })
+  })
+
+  test('a store build ignores the prelude', async () => {
+    const { deps, calls } = fakeRnDeps()
+    await build(deps, { store: true, prelude: 'first();\n' })
+    expect(calls.compile[0]?.code).toBe(BUNDLE_WITH_CLIENT)
   })
 })
 

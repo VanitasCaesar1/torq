@@ -11,6 +11,8 @@ export interface BuildResult {
   frameworkId: string
   requires: Requirements
   bytecode: Uint8Array<ArrayBuffer>
+  /** SHA-256 of the app's code before the release id line and the prelude: equal for two builds of the same code. */
+  codeSha256: string
   /** The fonts the app code names, with their bytes: what a NitroUI release ships as files. */
   fonts: SplitFont[]
   /** The composed source map, gzip bytes. Set only when `sourceMap` was asked for and a map could be made. */
@@ -40,9 +42,20 @@ export function buildCwd(root: string, app: AppJson, platform: 'ios' | 'android'
   return dirname(project)
 }
 
+/** `code` ending in a newline, so the app's code starts on a line of its own and the source map only moves down. */
+export function wholeLines(code = ''): string {
+  return code === '' || code.endsWith('\n') ? code : `${code}\n`
+}
+
+/** The lines `composeMap` moves the app's map down by: the newlines of what is compiled before the app's code. */
+export function lineCount(header: string): number {
+  return header.split('\n').length - 1
+}
+
 /**
  * Publish pipeline steps 4 to 8 for one platform. With `banner: false` step 7 (the
  * `globalThis.__torqUpdateId` line) is skipped; the byte-parity test uses that to compare with NitroUI.
+ * `prelude` is code to run before the app's, after that line when there is one. It must be complete statements.
  * With `sourceMap`, the result also has the composed source map, or `mapError` when one could not be made; the
  * bytecode is the same either way.
  */
@@ -55,6 +68,7 @@ export async function buildBundle(
     releaseId: string
     sourceMap: boolean
     banner?: boolean
+    prelude?: string
   },
   deps: Pick<BuildDeps, 'split' | 'compile'>,
 ): Promise<BuildResult> {
@@ -72,12 +86,13 @@ export async function buildBundle(
   const appCode = split.app
   const frameworkId = extractFrameworkId(appCode)
   const requires = scanRequirements(appCode)
-  const bannerLine = `globalThis.__torqUpdateId="${releaseId}";\n`
-  const withBanner = banner ? `${bannerLine}${appCode}` : appCode
+  const bannerLine = banner ? `globalThis.__torqUpdateId="${releaseId}";\n` : ''
+  const header = `${bannerLine}${wholeLines(input.prelude)}`
   // hermesc's map is asked for only when there is an app map to compose it with.
   const wantMap = sourceMap && split.appMap !== undefined
-  const { bytecode, map } = await deps.compile(nitro, withBanner, { sourceMap: wantMap })
-  const result: BuildResult = { frameworkId, requires, bytecode, fonts: split.fonts }
+  const { bytecode, map } = await deps.compile(nitro, `${header}${appCode}`, { sourceMap: wantMap })
+  const codeSha256 = await sha256Hex(appCode)
+  const result: BuildResult = { frameworkId, requires, bytecode, codeSha256, fonts: split.fonts }
   if (!sourceMap) return result
   if (split.appMap === undefined || map === undefined) {
     result.mapError = split.mapError ?? 'the split gave no map'
@@ -85,7 +100,7 @@ export async function buildBundle(
   }
   try {
     result.sourceMap = composeMap(split.appMap, map, {
-      bannerLines: banner ? 1 : 0,
+      bannerLines: lineCount(header),
       releaseId,
       platform,
       bundleSha256: await sha256Hex(bytecode),
