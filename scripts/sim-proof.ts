@@ -33,6 +33,10 @@ interface Case {
   cover?: boolean
   /** The native code changes after the sim build is made. */
   nativeChange?: boolean
+  /** More arguments for the check. */
+  args?: string[]
+  /** What the explanation must hold. */
+  says?: string
 }
 
 const ok: ProofCode = { behavior: 'ok' }
@@ -54,6 +58,7 @@ const CASES: Case[] = [
     update: broken('throw-on-render'),
     want: 'rolled_back/js_error',
     exitCode: 2,
+    says: 'proof: throw on render',
   },
   { id: 'B3', what: 'throws at 3 seconds', update: broken('throw-at-3s'), want: 'rolled_back/js_error', exitCode: 2 },
   {
@@ -63,6 +68,19 @@ const CASES: Case[] = [
     want: 'rolled_back/not_marked',
     exitCode: 2,
     only: RN,
+  },
+  {
+    id: 'O4',
+    what: 'good, with every extra and a command that finds the sim as it was',
+    update: ok,
+    want: 'healthy',
+    exitCode: 0,
+    args: [
+      '--also',
+      'safety-net,looks,offline',
+      '--then',
+      `test "$(${ADB} shell settings get global airplane_mode_on)" = 0 && ${ADB} shell pm list packages -3 | grep package`,
+    ],
   },
   { id: 'B5', what: 'hangs', update: broken('block-on-load'), want: 'rolled_back/not_marked', exitCode: 2 },
   {
@@ -229,11 +247,30 @@ interface Row {
   got: string
   /** The result and the exit code are the expected ones. */
   right: boolean
+  /** `right`, and the evidence is complete too. */
+  passed: boolean
   seconds: number
   timings: SimResult['timings'] | null
 }
 const rows: Row[] = []
 let serial: string | null = null
+
+/** What the check's folder lacks. The check itself never fails over it, so this is where it shows. */
+async function missingEvidence(result: SimResult, out: string, one: Case): Promise<string[]> {
+  if (result.result === undefined || result.sim === null) return []
+  const missing: string[] = []
+  const size = (name: string) => Bun.file(join(out, name)).size
+  // A few seconds of video at the recorder's settings are more than this.
+  if (!result.files.includes('video.mp4') || size('video.mp4') < 20_000) missing.push('there is no video')
+  if (size('app.log') === 0) missing.push('the app has no log')
+  if (size('report.html') < size('video.mp4')) missing.push('the report does not hold the video')
+  if (one.id === 'B4' && !result.files.includes('crash.txt')) missing.push('there is no crash record')
+  if (one.says !== undefined && !result.explanation.includes(one.says)) missing.push(`it says "${result.explanation}"`)
+  const problems = result.steps.filter(({ what }) => /^(No |The video is not|Could not)/.test(what))
+  missing.push(...problems.map(({ what, detail }) => `${what}: ${detail}`))
+  missing.push(...result.extras.filter((extra) => !extra.passed).map((extra) => `${extra.name}: ${extra.detail}`))
+  return missing
+}
 
 /** Torq's notes of the emulators it runs. */
 const running = () => readdir(join(homedir(), '.torq/sim/running')).catch(() => [] as string[])
@@ -252,7 +289,7 @@ async function check(one: Case, n: number): Promise<void> {
   const native = join(app.root, 'android/gradle.properties')
   if (one.nativeChange === true) await edit(native, (text) => `${text}\ntorqProofChange=1\n`)
   const out = join(RESULTS, `${one.id}-${n}`)
-  const args = ['check', '--build', buildDir, '--out', out, '--json']
+  const args = ['check', '--build', buildDir, '--out', out, '--json', ...(one.args ?? [])]
   const started = Date.now()
   let downloaded = false
   let covered = false
@@ -288,19 +325,23 @@ async function check(one: Case, n: number): Promise<void> {
     got = `no JSON: ${(ran.out + ran.err).slice(-500)}`
   }
   const right = one.want.split('|').some((want) => `${got}/`.startsWith(`${want}/`)) && ran.code === one.exitCode
+  const missing = result === null ? [] : await missingEvidence(result, out, one)
+  if (missing.length > 0) got += `, but ${missing.join(' and ')}`
+  const passed = right && missing.length === 0
   rows.push({
     id: one.id,
     what: one.what,
     want: one.want,
     got: `${got}, exit ${ran.code}`,
     right,
+    passed,
     seconds: Math.round((Date.now() - started) / 1000),
     timings: result?.timings ?? null,
   })
   console.log(
-    `${right ? 'ok  ' : 'WRONG'} ${one.id} ${n}: ${got}, exit ${ran.code} (wanted ${one.want}, ${one.exitCode})`,
+    `${passed ? 'ok  ' : 'WRONG'} ${one.id} ${n}: ${got}, exit ${ran.code} (wanted ${one.want}, ${one.exitCode})`,
   )
-  if (!right) console.log(ran.err.slice(-3000))
+  if (!passed) console.log(ran.err.slice(-3000))
   await writeFile(join(RESULTS, 'results.json'), `${JSON.stringify(rows, null, 2)}\n`)
   // The next check starts another emulator when this one died, or the rest would only say that it is gone.
   if (result === null || result.result === undefined || result.reason === 'sim_died') await stopOwn()
@@ -326,10 +367,10 @@ const table = [
     const of = rows.filter((row) => row.id === id)
     const took = of.map((row) => row.seconds)
     const got = [...new Set(of.map((row) => row.got.split('\n')[0]))].join('<br>')
-    return `| ${id} | ${of[0]?.what} | ${of.filter((row) => row.right).length} of ${of.length} | ${got} | ${Math.min(...took)} to ${Math.max(...took)} |`
+    return `| ${id} | ${of[0]?.what} | ${of.filter((row) => row.passed).length} of ${of.length} | ${got} | ${Math.min(...took)} to ${Math.max(...took)} |`
   }),
 ].join('\n')
 console.log(table)
 if (process.env.GITHUB_STEP_SUMMARY)
   await writeFile(process.env.GITHUB_STEP_SUMMARY, `### ${FRAMEWORK}\n\n${table}\n`, { flag: 'a' })
-if (values.count !== true && rows.some((row) => !row.right)) process.exit(1)
+if (values.count !== true && rows.some((row) => !row.passed)) process.exit(1)

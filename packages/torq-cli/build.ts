@@ -42,6 +42,9 @@ await cp('../torq-server/dist/bun.js', 'dist/server/bun.js')
 await cp('../torq-server/assets', 'dist/server/assets', { recursive: true })
 await cp('../torq-server/migrations', 'dist/server/migrations', { recursive: true })
 
+// `torq sim check` puts it on the sim to record the screen. Its licence is in THIRD_PARTY_NOTICES.md.
+await cp('vendor/scrcpy-server-v5.1', 'dist/scrcpy-server-v5.1')
+
 const bin = Bun.file('dist/bin.js')
 const text = await bin.text()
 if (!text.startsWith('#!')) await Bun.write('dist/bin.js', `#!/usr/bin/env bun\n${text}`)
