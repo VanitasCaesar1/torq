@@ -1,8 +1,8 @@
 # Sims: check an update on a real Android build, and watch it live
 
 *   **Author:** Chakravarthi Chintapatla
-*   **Status:** Approved by the owner on 2026-12-22 (A1 to A3). Nothing is built yet. Spike A comes next.
-*   **Version:** r3
+*   **Status:** Approved by the owner on 2026-12-22 (A1 to A3). Spike A is done; its results are in "Spikes".
+*   **Version:** r4
 *   **Revision log:**
     *   r1 (2026-12-22): first draft.
     *   r2 (2026-12-22): applies a review by nine reviewers. One loop replaces the separate download and first-run
@@ -13,6 +13,9 @@
     *   r3 (2026-12-22): applies a second review by two new reviewers. A check stops when something covers the app,
         because React Native's timers stop then; `hook_miss` no longer blames the update; extras restore what they
         change; `--then` is local only.
+    *   r4 (2026-12-22): writes in the results of spike A, and what building the check changed. An update is called
+        bad only when its own JavaScript threw or when it failed in two runs, because React Native can crash by itself
+        when it starts.
 *   **Date:** 2026-12-22
 *   **Amends:** [torq.md](torq.md), [ship.md](ship.md) and [AGENTS.md](../../AGENTS.md). The exact text is in
     "Sections of earlier designs this amends".
@@ -131,8 +134,8 @@ tests and nothing more.
 
 ## Open Questions
 
-*   **Q1. Spike results.** Each item in "Spikes" has a planned path and a fallback. Spike A's results are written here
-    before PR 2 starts, and spike B's before `sim-host.md` is written.
+*   **Q1. Spike results.** Each item in "Spikes" has a planned path and a fallback. Spike A's results are in "Spikes".
+    Spike B's are written there before `sim-host.md` is written.
 *   **Q2. A machine for the host.** Spike B and the host's final proof need one x86_64 Linux machine with KVM for about
     two days. First choice, at no cost: a Windows 11 laptop with Linux in WSL2, which can give Linux `/dev/kvm`; not
     checked yet, and WSL's memory limit may need raising. Otherwise a rented one (for example an AWS C8i or M8i with
@@ -317,7 +320,7 @@ may add `@<frames>` to a reason; it is cut off first and kept for the report.
 Causes of `inconclusive`: `no_contact` (the app never asked for updates), `phone_locked`, `slow_machine`, `not_staged`
 (R was never downloaded), `timeout`, `not_in_front` (something covered the app or the screen went off), `hook_not_run`
 and `hook_miss` (Torq's Android hook did not work in this app), `device_refused`, `install_failed`, `sim_died`,
-`unstable` (two runs disagreed).
+`unstable` (the update failed in one run and not in another).
 
 What a healthy result does **not** say: that every screen works, that production's server, key and signed answers are
 set up right, that the app copes with a permission the user has not given, or that a slower phone will manage the
@@ -349,18 +352,29 @@ healthy.
     | A `failed` event for R | The result from the table of reasons |
     | A `hook_not_run` event | `inconclusive` (`hook_not_run`) |
     | The process has been gone for 10 seconds | Next launch |
-    | `W` seconds with no request, no downloaded byte and no new process, where `W` is `5 + 6 × T0`, and at least 15 | First ask Android whether the app's screen is in front and the display is on. If not, stop: `inconclusive` (`not_in_front`), with a screenshot. If it is, and no request arrived in this launch, save a screenshot and the threads' stacks and note "the app hung". Next launch |
+    | `W` seconds with no request, no downloaded byte and no new process, where `W` is `5 + 6 × T0`, and at least 15 | First ask Android whether the app's screen is in front and the display is on. If not, stop: `inconclusive` (`not_in_front`), with a screenshot. If it is, and no request arrived in this launch, save a screenshot and note "the app hung". Next launch |
     | 3 minutes in one launch, and `W` seconds since the last new process | Next launch, after the same question |
     | Four launches used | `inconclusive`: `not_staged` when R was never downloaded, else `timeout` |
 
 5.  **Doubt.** The check uninstalls the app and runs steps 2 to 4 once more, in the same sim, session and recording,
-    when:
-    *   the result is `rolled_back` with `not_marked`, and there is no crash trace and no hang. Android may have ended
-        the process to free memory. Two equal results stand; two different ones give `inconclusive` (`unstable`);
-    *   the result is `inconclusive` with `install_failed`, `not_staged`, `timeout`, or `device_refused` for a `hash`,
-        which is a broken transfer. The second result stands.
+    when one run is not enough to go by:
+    *   **The update failed, and its own JavaScript did not throw.** An error from the update's JavaScript names places
+        in its code (`js_error@<frames>`), and one is enough. An error thrown while the bundle loads names none, so it
+        takes two runs. A crash, a hang, a process that Android ended, or an error from native code is believed only
+        when a second run rolls back too, whatever its reason: Torq reports one and the same crash as `js_error` or
+        `not_marked`, by which of them it saw first. A run that ends any other way gives `inconclusive` (`unstable`).
+    *   **The app as built did not stay open.** A second `broken_before_update` stands.
+    *   **The transfer or the install went wrong:** `install_failed`, `not_staged`, `timeout`, or `device_refused` for
+        a `hash`. The second result stands.
 
-    The report says that it ran twice, and shows both.
+    There are at most three runs: an app that dies once as built and then fails with the update gets a third. The
+    report says that it ran more than once, and shows each result.
+
+    This matters because React Native can crash by itself when it starts. It starts the app's JavaScript while its
+    image library, Fresco, is still being set up on another thread (`ReactHostImpl.kt`), and an image drawn before
+    that ends the app ([react-native#59701](https://github.com/react/react-native/pull/59701), open). Spike A saw it
+    twice in about 470 checks of a good update: once in the app as built, and once in the update, which was blamed for
+    it.
 6.  **After.** With `healthy`: take the "after" screenshot, run the `--also` checks, then `--then`. With
     `rolled_back`: take a screenshot of the app after it went back. Then keep the sim (`--keep`) or stop it. On a
     phone, uninstall the sim build and remove the `adb reverse`; a run that was killed is cleaned up at the start of
@@ -379,7 +393,12 @@ the rest.
 **A NitroUI build that was already broken.** In a NitroUI app an error in the first screen leaves a blank app that
 still runs and still asks for updates, so it passes step 2. When the built-in code reported a `js_error` and R then
 fails with one too, the result is `broken_before_update`, and the report shows both errors. When R is healthy, it
-fixed the app.
+fixed the app. React Native needs no such rule: an error that would fail an update ends the app as built too, and the
+errors it goes on to report, such as a rejected promise, fail nothing.
+
+**One check at a time on a sim Torq did not start.** `~/.torq/sim/borrowed/` holds a lock for each such phone or
+emulator, and the settings the check changed, so that the next check on it, from any project, puts them back after one
+that was killed. Ctrl-C counts as that: there is no clean-up of its own.
 
 The loop needs no special case for how an app takes its updates:
 
@@ -533,14 +552,14 @@ interface SimResult {
   reason: string | null           // Torq's failure reason, or the cause of an inconclusive result; null when healthy
   explanation: string             // one plain sentence
   nativeCode: 'same' | 'changed' | 'unknown'  // as --build; differs from --build; --build was not given
-  attempts: { result: string; reason: string | null }[]  // one, or two after a doubt; empty when no sim started
+  attempts: { result: string; reason: string | null }[]  // one to three, see "Doubt"; empty when no sim started
   update: { commit: string | null; dirty: boolean; codeSha256: string; assetsSha256: string | null; frameworkId: string }
   build: { commit: string | null; codeSha256: string; frameworkId: string; abi: string; apkSha256: string; versionName: string; versionCode: number }
   sim: { kind: 'emulator' | 'phone'; api: number; abi: string; image: string | null; emulator: string | null } | null
   timings: { bootMs: number | null; firstContactMs: number | null; downloadMs: number | null; healthyMs: number | null }
   steps: { at: number; what: string; detail: string | null }[]
   extras: { name: string; passed: boolean; detail: string | null }[]
-  then: { command: string; exitCode: number } | null
+  then: { command: string; exitCode: number | null } | null  // null while it runs
   files: string[]
   session: { host: string; id: string; watchUrl: string | null } | null  // the link ends with the session
   startedAt: string
@@ -549,6 +568,9 @@ interface SimResult {
 
 interface SimError { v: 1; error: { message: string } }
 ```
+
+While a check runs, `result.json` holds a `SimError` that says it did not finish, so a killed one can't look like a
+pass. While `--then` runs, `then.exitCode` is null and `exitCode` is 5.
 
 `sim` is null for `needs_store_build`. With `--json`, a check prints a `SimResult` for every result and a `SimError`
 when it fails after its options were read. A mistyped option prints text, as everywhere in the CLI.
@@ -846,7 +868,7 @@ build --abi arm64-v8a` and an upload step.
 
 ### Spikes
 
-Two branches that are not merged. The results go into this document.
+Two branches that are not merged. The results go into this document. Spike A's branch is `spike/sims`.
 
 **Spike A**, before PR 2. It runs in GitHub Actions, with `scripts/pack-smoke.ts` for the versions in S1 (it gains
 `--abi`) and `scripts/rn-device-proof.ts --platform android --abi x86_64` and one NitroUI app for the rest.
@@ -859,6 +881,23 @@ Two branches that are not merged. The results go into this document.
 | S4 | How often does a good update not come out `healthy`, on 4 vCPU/16 GB and 2 vCPU/8 GB, with and without recording? How long do boot and check take? | Goal 2 with recording, and 90 seconds | 10 frames a second; then no video during step 4; then say 2 vCPU is not supported |
 | S5 | Does the emulator run with configuration files written by Torq and no `avdmanager`? | It boots | Download a JDK and `avdmanager` too |
 | S6 | Are two builds of one commit in two folders and on two machines equal by code hash? | Equal for all three frameworks | `--require-check` compares within one machine only, and says so |
+
+**What spike A found** (2026-12-22, on GitHub's `ubuntu-24.04` machines, 4 vCPU and 16 GB):
+
+| # | Result |
+|---|---|
+| S1 | Passed for all six, and for an app with its own network config. The framework id is equal with and without the overlay, and the git tree stays clean |
+| S2 | Passed. Both draw and stay up with `-gpu software`. The SDK takes 2.6 GB with the image without Play services, and more than 80 GB of disk is free after the builds. The emulator needs no extra system library |
+| S3 | Every bad update B1 to B6 was caught: of 260 checks none said `healthy`, and 259 gave the expected result. The other one met React Native's own crash (step 5) in the app as built. `waitOnLaunch`, SDK 0.5 and a covered app gave theirs every time. A covered NitroUI app is `healthy`, because its timers go on |
+| S4 | 4 vCPU: `healthy` 200 of 200 without video and 199 of 200 with it. 2 vCPU: 49 of 50. With Play services and video: 10 of 10. Both others were React Native's own crash; one of them was called `rolled_back`, which led to the rule "failed in two runs". Boot takes 21 to 30 s and a check 34 to 64 s. 2 vCPU is supported |
+| S5 | Passed: it boots with the two files Torq writes |
+| S6 | Equal in two folders for all three frameworks. Four GitHub machines gave one hash and one framework id each for React Native 0.89 and NitroUI; Expo was not compared across machines |
+
+**Goal 2's numbers**, with the finished `torq sim check` (`sim-repeat.yml`, 2026-12-22, 4 vCPU, with video): a good
+update was `healthy` 200 times out of 200, and each of B1 to B6 and O1 gave its expected result 20 times out of 20 on
+each framework that ran it, 220 in all.
+With the start of the emulator and the build of the update, a check of a good update took 38 to 94 s, and one of an
+update that has to fail twice 85 to 161 s.
 
 **Spike B**, before `sim-host.md`, on the machine in Q2.
 
@@ -900,8 +939,8 @@ Two branches that are not merged. The results go into this document.
 *   **Pros**: far less video code. serve-emu's scrcpy client alone is 1,805 lines.
 *   **Cons**: neither has a watch-only mode, serve-emu has no scroll and can't be imported as a library, Device Hub is
     a 40 MB package, and both offer routes that would have to be blocked (install, app data).
-*   **Reason for Rejection**: watch-only, take-over and one shared recording are the core of the page. Torq adapts
-    serve-emu's framing and key-frame handling with its Apache-2.0 notice.
+*   **Reason for Rejection**: watch-only, take-over and one shared recording are the core of the page. Torq reads
+    scrcpy's packets with code of its own, written from scrcpy's documents.
 
 ### Alternative D: WebRTC
 
@@ -963,7 +1002,7 @@ Two branches that are not merged. The results go into this document.
 
 | Risk | Mitigation |
 |---|---|
-| A slow machine fails a good update, and people stop trusting the check | The app is never closed inside its window, by the machine's own measure; `slow_machine` and `unstable`; one repeat in doubt; nothing touches the sim in step 4; S4 sets the smallest supported machine; a nightly job counts wrong results |
+| A slow machine fails a good update, and people stop trusting the check | The app is never closed inside its window, by the machine's own measure; `slow_machine` and `unstable`; a second run before a crash or a hang counts; nothing touches the sim in step 4; S4 sets the smallest supported machine; a nightly job counts wrong results |
 | A pop-up or a dark screen stops the app's timers, and a good update looks like a hang | Permissions granted at install; the screen kept on; before every close the check asks whether the app is in front; G4 and G5 prove it |
 | A check that says "could not tell" too often is useless in CI | Goal 2 sets a floor of 195 healthy in 200; the nightly summary counts each cause |
 | `healthy` is read as "tested" | The report's one-line limit; `--then` for real flows |
@@ -1145,8 +1184,7 @@ All under **`packages/torq-cli/src/sim/`** (Create) unless a path says otherwise
 3.  **`packages/torq-cli/src/sim/doctor.ts`** (Create).
 4.  **`packages/torq-cli/src/commands/sim.ts`**, **`src/args.ts`** (Modify). `setup`, `doctor`, `list`, `stop`,
     `check` without `--serial`, `--keep`.
-5.  **`scripts/lib/rn-proof-app.ts`** (Create), from the parts of **`scripts/rn-device-proof.ts`** (Modify), with the
-    variants in "Verification Plan". **`scripts/lib/nitro-proof-app.ts`** (Create). The same for NitroUI.
+5.  **`scripts/lib/proof-app.ts`** (Create). Both apps, with the variants in "Verification Plan".
 6.  **`scripts/sim-proof.ts`** (Create). Runs every row through `torq sim check` and compares; `--repeat <n>` counts
     results.
 7.  **`.github/workflows/ci.yml`** (Modify). A `sim` job on `ubuntu-24.04`, modelled on `rn-smoke`. It uploads
@@ -1162,11 +1200,11 @@ All under **`packages/torq-cli/src/sim/`** (Create) unless a path says otherwise
     **`build.ts`** (Modify) and named in `files` of **`package.json`** (Modify) and in `MUST_HAVE` of
     **`scripts/pack.ts`** (Modify), which also gains a check that the package grew by at most 2.5 MB since 0.6.2. A
     test checks the SHA-256, `7adb82c9634e015df3b34d7eef44a2a0fde4cd2a5d302a886e438e47f15c1739`.
-2.  **`packages/torq-cli/src/sim/scrcpy/{server,packets}.ts`** (Create). Start and stop, packet reader. Adapted from
-    serve-emu; recorded in **`src/sim/PROVENANCE.md`** (Create).
+2.  **`packages/torq-cli/src/sim/scrcpy/{server,packets}.ts`** (Create). Start and stop, packet reader, written from
+    scrcpy's own documents; recorded in **`src/sim/PROVENANCE.md`** (Create).
 3.  **`packages/torq-cli/src/sim/{record,logs,extras}.ts`**, **`src/sim/report/{html,markdown}.ts`** (Create).
 4.  **`packages/torq-cli/src/ship/redact.ts`** (Modify). Bearer tokens, `torq_pat_` and `torq_svc_` values.
-5.  **`packages/torq-cli/THIRD_PARTY_NOTICES.md`**, **`package.json`**, **`bun.lock`** (Modify). scrcpy, serve-emu and
+5.  **`packages/torq-cli/THIRD_PARTY_NOTICES.md`**, **`package.json`**, **`bun.lock`** (Modify). scrcpy and
     Mediabunny (MPL-2.0, with its source link).
 6.  **`packages/torq-cli/src/commands/sim.ts`**, **`src/args.ts`** (Modify). `--also`, `--then`, `--no-video`.
 7.  **`packages/torq-cli/test/{sim-packets,sim-record,sim-report,sim-extras,sim-logs}.test.ts`** (Create), with a
@@ -1213,14 +1251,14 @@ image is built from `packages/torq-cli` with `docker/sim/Dockerfile`; the page i
     |---|---|---|
     | G1 | Good | `healthy` |
     | G2 | Good, in an app with `waitOnLaunch` | `healthy` |
-    | G3 | Good, in an app on Torq SDK 0.5 | `healthy` |
+    | G3 | Good, in an app on Torq SDK 0.5 (spike A only: the CI job tests the packages of this checkout) | `healthy` |
     | G4 | Good, in an app that asks for the notification permission at start | `healthy` |
-    | G5 | Good, with another app's window over it | `inconclusive`, `not_in_front` |
+    | G5 | Good, with another app's window over it | React Native: `inconclusive`, `not_in_front`. NitroUI: `healthy`, since its timers go on under another app |
     | B1 | Throws while loading | `rolled_back` (`js_error` or `not_marked`, by framework) |
     | B2 | Throws on render | `rolled_back`, `js_error` |
     | B3 | Throws at 3 seconds | `rolled_back`, `js_error` |
-    | B4 | Aborts in native code (`SIGABRT`) | `rolled_back`, `not_marked`, with a crash trace |
-    | B5 | Blocks the JavaScript thread | `rolled_back`, `not_marked`, "the app hung" |
+    | B4 | Aborts in native code (`SIGABRT`) | Runs twice, then `rolled_back`, `not_marked`, with a crash trace |
+    | B5 | Blocks the JavaScript thread | Runs twice, then `rolled_back`, `not_marked`, "the app hung" |
     | B6 | Needs a native class the build lacks (NitroUI) | `refused`, `incompatible` |
     | O1 | Its process is killed with `SIGKILL` | Runs twice, then `rolled_back`, `not_marked` |
     | O2 | A native change, checked with an older `--build` | `needs_store_build` |
