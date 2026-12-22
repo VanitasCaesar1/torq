@@ -75,9 +75,25 @@ describe('createMasker', () => {
   })
 })
 
+test('masks a megabyte of BEGIN lines with no END at once', () => {
+  const { mask } = masker()
+  const begins = '-----BEGIN A-----'.repeat(65_536)
+  const started = performance.now()
+  expect(mask(begins)).toBe(begins)
+  expect(performance.now() - started).toBeLessThan(1000)
+  expect(mask(`a ${pem} b ${pem} -----BEGIN A-----`)).toBe('a ***\n b ***\n -----BEGIN A-----')
+})
+
 test("masks bearer tokens and Torq's own tokens that nobody added", () => {
   const { mask } = createMasker({}, () => undefined)
   expect(mask('Authorization: Bearer eyJhbGciOi.J9_x-1==, next')).toBe('Authorization: Bearer ***, next')
   expect(mask('use torq_pat_abc123DEF and torq_svc_zz-99_aa.')).toBe('use *** and ***.')
   expect(mask('the bearer of news, torq_pat_ and torq publish')).toBe('the bearer of news, torq_pat_ and torq publish')
+})
+
+test("masks a sim host's token, and leaves a file of the sim build readable", () => {
+  const { mask } = masker()
+  const token = `torq_sim_${'a-_9'.repeat(11).slice(0, 43)}`
+  expect(mask(`token ${token}.`)).toBe('token ***.')
+  expect(mask('res/xml/torq_sim_network.xml')).toBe('res/xml/torq_sim_network.xml')
 })
