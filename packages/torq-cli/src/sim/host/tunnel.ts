@@ -11,8 +11,8 @@ import { CliError, HttpError } from '../../errors'
 import { childEnv } from '../../ship/env'
 import { processStart as linuxProcessStart } from '../emulator'
 import { HostClient } from './client'
-import { accepts, holdPort, socketFolder, type Front } from './forward'
-import { checkTarget, findHost, SESSION_ID, writePrivate } from './hosts'
+import { accepts, holdPort, removeSocketFolder, socketFolder, type Front } from './forward'
+import { checkTarget, readHosts, SESSION_ID, writePrivate } from './hosts'
 import { withLock } from './lock'
 import { GATE_PORT } from './protocol'
 
@@ -27,6 +27,8 @@ const KEEP_POLL_MS = 1000
 /** How often a tunnel that stays asks the gate, and how long it lives without an answer. */
 const ASK_MS = 60_000
 const SILENT_MS = 2 * 3600_000
+/** A round of the keeper that took this long was a machine asleep: its longest waits add up to less than a minute. */
+const SLEPT_MS = 120_000
 /** How long the keeper waits before it starts `ssh` again, longer each time the gate did not answer. */
 const AGAIN_MS = [1000, 2000, 5000, 15_000, 60_000]
 /** How many starts may fail before the gate first answers. */
@@ -188,6 +190,7 @@ function startSsh(target: string, env: Env, deps: TunnelDeps, front: Front, batc
     pid: 0,
     folder,
     socket,
+    startedAt: deps.now(),
     /** It signed in and could not make its socket, for which it does not end. */
     unbound: false,
     exit: null as number | null,
@@ -319,7 +322,7 @@ export interface TunnelRecord {
 
 const tunnelsDir = (root: string): string => join(root, '.torq', 'sim', 'tunnels')
 const recordFile = (root: string, host: string): string => join(tunnelsDir(root), `${host}.json`)
-/** The keeper's `ssh`, which lives on when the keeper is killed. Only the keeper writes it. */
+/** The keeper's `ssh` and its socket's folder, which are left when the keeper is killed. Only the keeper writes it. */
 const sshFile = (file: string): string => file.replace(/\.json$/, '.ssh')
 /**
  * Runs `run` while no other command or keeper changes the record. A record is read and written, or removed, only under
@@ -376,9 +379,10 @@ async function remove(file: string, record: TunnelRecord | null, deps: TunnelDep
   const held = await readRecord(file)
   if (held !== null && held.pid !== record?.pid) return
   const ssh = await readFile(sshFile(file), 'utf8')
-    .then((text) => JSON.parse(text) as { pid: number; start: string })
+    .then((text) => JSON.parse(text) as { pid: number; start: string; folder: string })
     .catch(() => null)
   if (ssh !== null && ssh.pid > 1 && (await running(ssh, deps))) deps.kill(ssh.pid)
+  if (typeof ssh?.folder === 'string') removeSocketFolder(ssh.folder)
   await rm(sshFile(file), { force: true })
   await rm(file, { force: true })
 }
@@ -513,14 +517,22 @@ export async function endTunnel(root: string, host: string, deps: TunnelDeps = r
   if (existsSync(file)) await locked(file, deps, async () => remove(file, await readRecord(file), deps))
 }
 
-/** Whether every session the record names has ended. The gate's list is asked once. */
-async function allEnded(record: TunnelRecord, client: HostClient): Promise<boolean> {
+/**
+ * Whether every session the record names has ended. The gate's list is asked once, with the token the checkout has now:
+ * a host that was added again has a new one. A host that is gone from the checkout, or is another server's by now, has
+ * no session here either.
+ */
+async function allEnded(record: TunnelRecord, url: string, deps: TunnelDeps): Promise<boolean> {
+  const saved = async () => (await readHosts(record.root)).get(record.host)
+  const host = await saved()
+  if (host?.ssh !== record.target) return true
   try {
-    const open = new Set((await client.sessions()).filter((one) => one.state !== 'ended').map((one) => one.id))
+    const listed = await new HostClient(url, host.token, deps.fetch).sessions()
+    const open = new Set(listed.filter((one) => one.state !== 'ended').map((one) => one.id))
     return !record.sessions.some((id) => open.has(id))
   } catch (error) {
-    // A token the gate no longer takes has no session left either.
-    if (error instanceof HttpError && error.status === 401) return true
+    // A token the gate no longer takes has no session left, unless it was replaced while the gate was asked.
+    if (error instanceof HttpError && error.status === 401) return (await saved())?.token === host.token
     throw error
   }
 }
@@ -539,12 +551,10 @@ export async function runKeeper(file: string, env: Env, deps: TunnelDeps = realT
     await deps.sleep(READY_POLL_MS)
     record = await mine()
   }
-  const { token } = await findHost(record.root, record.host)
   let ssh: ReturnType<typeof startSsh> | null = null
   // Held until this process ends, also while `ssh` is away.
   const front = await holdPort(() => through(ssh))
   const url = `http://127.0.0.1:${front.port}`
-  const client = new HostClient(url, token, deps.fetch)
   /** The gate has answered through this `ssh`. */
   let up = false
   let everUp = false
@@ -563,6 +573,7 @@ export async function runKeeper(file: string, env: Env, deps: TunnelDeps = realT
     })
     if (!bound) return
     for (;;) {
+      const began = deps.now()
       if (ssh !== null && ssh.exit !== null && retryAt === null) {
         failed = up ? 0 : failed + 1
         // The command still waits for the first answer, and a server locks out whoever fails to sign in too often.
@@ -573,9 +584,9 @@ export async function runKeeper(file: string, env: Env, deps: TunnelDeps = realT
       if (ssh === null || (retryAt !== null && deps.now() >= retryAt)) {
         retryAt = null
         ssh = startSsh(record.target, env, deps, front, true)
-        const { pid } = ssh
+        const { pid, folder } = ssh
         const start = await deps.processStart(pid)
-        if (start !== null) await writePrivate(sshFile(file), JSON.stringify({ pid, start }))
+        if (start !== null) await writePrivate(sshFile(file), JSON.stringify({ pid, start, folder }))
       }
       await deps.sleep(KEEP_POLL_MS)
       record = await mine()
@@ -583,12 +594,14 @@ export async function runKeeper(file: string, env: Env, deps: TunnelDeps = realT
       if (!up && ssh.exit === null) {
         up = (await deps.healthy(url)) && ssh.exit === null
         everUp ||= up
+        // `ssh` has no limit of its own for signing in. A network that changed meanwhile leaves it waiting for good.
+        if (!up && deps.now() - ssh.startedAt >= READY_MS && !(await accepts(ssh.socket))) ssh.kill()
       }
       // Nothing is asked while no `ssh` runs: the connection would only be closed.
       if (up && ssh.exit === null && deps.now() - asked >= ASK_MS) {
         asked = deps.now()
         const names = record.sessions.join()
-        const ended = await allEnded(record, client).catch(() => null)
+        const ended = await allEnded(record, url, deps).catch(() => null)
         if (ended !== null) answered = deps.now()
         // The record stays when a command added a session while the gate was asked. One that comes later finds none.
         const over = async () => {
@@ -599,6 +612,8 @@ export async function runKeeper(file: string, env: Env, deps: TunnelDeps = realT
         }
         if (ended === true && (await locked(file, deps, over).catch(() => false))) return
       }
+      // Nobody could answer a machine that was asleep. It has the whole time again to find the gate.
+      if (deps.now() - began >= SLEPT_MS) answered = deps.now()
       if (deps.now() - answered >= SILENT_MS) break
     }
     await locked(file, deps, async () => remove(file, await mine(), deps))
