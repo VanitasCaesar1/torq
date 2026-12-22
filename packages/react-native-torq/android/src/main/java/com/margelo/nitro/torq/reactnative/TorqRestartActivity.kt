@@ -25,12 +25,20 @@ class TorqRestartActivity : Activity() {
     val pid = intent?.getIntExtra(EXTRA_PID, -1) ?: -1
     // Never kill this process's own pid, or a pid that was not passed.
     if (pid > 0 && pid != Process.myPid()) Process.killProcess(pid)
+    val mode = intent?.getIntExtra("mode", 0) ?: 0
+    if (mode >= 3) {
+      val manager = getSystemService(ACTIVITY_SERVICE) as android.app.ActivityManager
+      val until = android.os.SystemClock.uptimeMillis() + 2000
+      while (manager.runningAppProcesses.orEmpty().any { it.pid == pid } && android.os.SystemClock.uptimeMillis() < until)
+        Thread.sleep(25)
+    }
+    if (mode == 4) launch?.addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION)
     if (launch != null) startActivity(launch)
     finish()
     // This process has nothing left to do.
     when (intent?.getIntExtra("mode", 0)) {
       1 -> return
-      2 -> android.os.Handler(mainLooper).postDelayed({ Runtime.getRuntime().exit(0) }, 3000)
+      2, 3, 4 -> android.os.Handler(mainLooper).postDelayed({ Runtime.getRuntime().exit(0) }, 3000)
       else -> Runtime.getRuntime().exit(0)
     }
   }
@@ -40,7 +48,8 @@ class TorqRestartActivity : Activity() {
     private const val EXTRA_PID = "dev.torq.restart.pid"
 
     /** Starts the restart. Throws when Android refuses (an app in the background, or no launch intent). */
-    fun start(context: Context) {
+    @JvmOverloads
+    fun start(context: Context, mode: Int = 0) {
       val launch =
         context.packageManager.getLaunchIntentForPackage(context.packageName)
           ?: throw IllegalStateException("the app has no launch intent")
@@ -50,6 +59,7 @@ class TorqRestartActivity : Activity() {
           .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
           .putExtra(EXTRA_LAUNCH, launch)
           .putExtra(EXTRA_PID, Process.myPid())
+          .putExtra("mode", mode)
       context.startActivity(restart)
     }
   }

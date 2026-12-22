@@ -13,7 +13,29 @@ import android.net.Uri
  */
 class TorqInitProvider : ContentProvider() {
   override fun onCreate(): Boolean {
-    (context?.applicationContext as? Application)?.let { TorqLaunchGate.register(it) }
+    (context?.applicationContext as? Application)?.let {
+      TorqLaunchGate.register(it)
+      // The spike: a launch that asks for it restarts itself after a while, as a rollback does.
+      it.registerActivityLifecycleCallbacks(
+        object : Application.ActivityLifecycleCallbacks {
+          override fun onActivityCreated(activity: android.app.Activity, state: android.os.Bundle?) {
+            val delay = activity.intent?.getIntExtra("spikeDelay", -1) ?: -1
+            val mode = activity.intent?.getIntExtra("spikeMode", 0) ?: 0
+            if (delay >= 0) Thread {
+                Thread.sleep(delay.toLong())
+                TorqRestartActivity.start(it, mode)
+              }
+              .start()
+          }
+          override fun onActivityStarted(activity: android.app.Activity) {}
+          override fun onActivityResumed(activity: android.app.Activity) {}
+          override fun onActivityPaused(activity: android.app.Activity) {}
+          override fun onActivityStopped(activity: android.app.Activity) {}
+          override fun onActivitySaveInstanceState(activity: android.app.Activity, state: android.os.Bundle) {}
+          override fun onActivityDestroyed(activity: android.app.Activity) {}
+        }
+      )
+    }
     // Creates the notification channels and links the shared notification code at process start, so a push that
     // starts the app in the background finds both.
     context?.let { TorqNotificationsHost.link(it) }

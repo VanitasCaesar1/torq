@@ -277,12 +277,17 @@ while (Date.now() < until) {
   const busy = Math.floor(round / MODES.length) % 2 === 1
   round++
   if (busy) load = [1, 2, 3].map(() => Bun.spawn(['sh', '-c', 'while :; do :; done']))
-  const pid = await dev(`pidof ${APP}`)
+  await dev(`am force-stop ${APP}`)
+  await Bun.sleep(700)
   await dev('logcat -c')
-  await dev(`am start -n ${APP}/com.margelo.nitro.torq.reactnative.TorqRestartActivity --ei dev.torq.restart.pid ${pid} --ei mode ${mode}`)
-  await Bun.sleep(busy ? 6000 : 4000)
+  // From the middle of the launch's animation to a screen that stands still.
+  const delay = 100 + ((round * 137) % 2000)
+  const recording = raw(['shell', 'screenrecord --time-limit 12 --size 606x1280 /sdcard/spike.mp4'], 60_000)
+  await dev(`am start -n ${activity} --ei spikeDelay ${delay} --ei spikeMode ${mode}`)
+  await Bun.sleep(delay + (busy ? 6500 : 4500))
   for (const one of load) one.kill()
   load = []
+  const restarted = (await dev('logcat -d')).includes('torq_restart')
   let png = await picture()
   // A slow start is not a black window.
   for (let look = 0; look < 4 && png.length < good * 0.7; look++) {
@@ -292,10 +297,18 @@ while (Date.now() < until) {
   const key = `mode ${mode}${busy ? ', busy' : ''}`
   const row = count.get(key) ?? { all: 0, black: 0 }
   count.set(key, row)
+  if (!restarted) {
+    console.log(`round ${round}: no restart, after ${delay} ms`)
+    continue
+  }
   row.all++
-  if (png.length >= good * 0.7) continue
+  if (png.length >= good * 0.7) {
+    await dev('pkill -INT screenrecord')
+    await recording
+    continue
+  }
   row.black++
-  console.log(`round ${round}, ${key}: BLACK, ${png.length} bytes`)
+  console.log(`round ${round}, ${key}: BLACK, ${png.length} bytes, restarted after ${delay} ms`)
   const name = `${round}-mode${mode}${busy ? '-busy' : ''}`
   await writeFile(join(RESULTS, `${name}.png`), png)
   for (const [what, command] of [
@@ -305,6 +318,10 @@ while (Date.now() < until) {
     ['sf', 'dumpsys SurfaceFlinger'],
     ['shell', 'dumpsys activity service SystemUIService WMShell'],
   ] as const) await writeFile(join(RESULTS, `${name}.${what}.txt`), await dev(command))
+  await recording
+  await raw(['pull', '/sdcard/spike.mp4', join(RESULTS, `${name}.mp4`)])
+  await Bun.sleep(8000)
+  console.log('  after 20 s more:', (await picture()).length >= good * 0.7 ? 'drawn' : 'still black')
   // What brings it back.
   await dev(`am start -n ${activity}`)
   await Bun.sleep(2500)
