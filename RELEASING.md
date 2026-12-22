@@ -90,13 +90,15 @@ release that carries that part must be at least this version, or the constant mo
 then the server skips every silent push to a NitroUI iOS install below it, because a background launch could fail a
 healthy update.
 
-## Docker image
+## Docker images
 
 `torq deploy` for a Docker app writes a compose file that pulls `ghcr.io/vanitascaesar1/torq-server:<version>`, where
 `<version>` is the version of the `torq-cli` that wrote it. So every npm release needs an image with the same tag, and
 the image must exist before the CLI is published. The `image` workflow (`.github/workflows/image.yml`) builds it for
 linux/amd64 and linux/arm64 once and pushes it as `<version>-candidate`, starts each platform's image to check that it
-reports the version, then tags that same digest `<version>` (the extra `-candidate` tag stays in the registry). It is the only workflow that
+reports the version, then tags that same digest `<version>` (the extra `-candidate` tag stays in the registry). In a
+job of its own it does the same for `ghcr.io/vanitascaesar1/torq-sim:<version>`, the image that the folder of `torq
+sim-host init` names, for linux/amd64, and fails when a file of Google's is in it. It is the only workflow that
 publishes anything, and only the owner starts it, by hand:
 
 ```sh
@@ -106,10 +108,10 @@ gh run watch "$(gh run list --workflow image.yml --limit 1 --json databaseId -q 
 ```
 
 It refuses a version that is not `torq-cli`'s at that ref. The repository's token can push only if the package lets it:
-the first time, open the `torq-server` package's settings on GitHub, and under "Manage Actions access" give this
-repository the Write role.
+the first time, open the package's settings on GitHub (`torq-server`, and `torq-sim`), and under "Manage Actions
+access" give this repository the Write role. Make each public the first time, so a host can pull it without a login.
 
-To build and push from a machine instead (it needs Docker):
+To build and push the server's image from a machine instead (it needs Docker):
 
 ```sh
 # 1. On the release commit, after the full checks in "Every release". Needs Docker, and a GitHub token with
