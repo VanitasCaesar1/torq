@@ -186,7 +186,9 @@ describe('torq sim-host init', () => {
     const first = await init([])
     const { ctx, lines } = makeContext(first.root, { TORQ_EXPERIMENTAL_SIM: '1' })
     await runCli(['sim-host', 'init'], ctx, realCliDeps)
-    expect(lines.join('\n')).toContain('scp user@server:torq-sim/.env .torq/sim-host/.env && torq sim-host init')
+    expect(lines.join('\n')).toContain(
+      'mkdir -p .torq/sim-host && scp user@server:torq-sim/.env .torq/sim-host/.env && torq sim-host init',
+    )
   })
 
   test('--origin with a private address says to add the public one', async () => {
@@ -214,5 +216,12 @@ describe('torq sim-host init', () => {
     const ran = await init(argv)
     expect(ran.code).toBe(1)
     expect(await ran.file('.env')).toBeNull()
+  })
+  test.each([
+    ['http://x.example.com', '--origin must start with https://'],
+    ['https://x.example.com/sims', '--origin must have no path'],
+    ['https://x.example.com/?a=1', '--origin must have no user name, query or #'],
+  ])('says what is wrong with --origin %s', async (origin, said) => {
+    expect((await init(['--origin', origin])).err).toContain(said)
   })
 })

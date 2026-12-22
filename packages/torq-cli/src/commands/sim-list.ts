@@ -95,11 +95,11 @@ export async function simStop(
   const evidence = parsed.values.delete === true
   const force = parsed.values.force === true
   const local = asked === 'local' || asked.startsWith('emulator-')
-  // `vps/7f3k`, or `7f3k` alone when the checkout knows a host. Anything else is an emulator's name.
+  // `vps/7f3k` or `7f3k`. Anything else is an emulator's name.
   const [first = '', second] = asked.split('/', 2)
   const session = !local && asked.split('/').length <= 2 && SESSION_ID.test(second ?? first)
-  if (session && (second !== undefined || ((await hostsHere(ctx))?.hosts.size ?? 0) > 0))
-    return stopSession(ctx, asked, { evidence, force }, hostDeps)
+  // With no host known, a session's id gets the answer `torq sim files` gives.
+  if (session) return stopSession(ctx, asked, { evidence, force }, hostDeps)
   if (evidence || force) throw new CliError(`--${evidence ? 'delete' : 'force'} is for a session on a host`)
   if (asked !== 'local') {
     if (!(await stopEmulator(ctx.env, asked, deps)))

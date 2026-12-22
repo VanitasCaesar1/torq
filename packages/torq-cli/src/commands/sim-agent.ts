@@ -36,9 +36,13 @@ export async function simAgent(ctx: Context, parsed: ParsedCommand, deps: HostDe
   const { token, session, applicationId, version } = access
   const environment = { AGENT_DEVICE_DAEMON_AUTH_TOKEN: token, AGENT_DEVICE_SESSION: session }
   const tool = `npx agent-device@${version}`
-  const until = endsAt === null ? '' : ` until ${clock(endsAt)}`
+  // The agent's own commands may move the end, unless it is the latest one already. These words hold for both.
+  const until =
+    endsAt === null
+      ? ''
+      : ` As things stand it ends at ${clock(endsAt)}. Using it moves that later, up to the host's limit for one session.`
   const lines = [
-    `The agent can use sim ${name}/${id}${until}.`,
+    `The agent can use sim ${name}/${id}.${until}`,
     '',
     ...Object.entries(environment).map(([key, value]) => `  export ${key}=${value}`),
     `  ${tool} connect proxy --daemon-base-url ${baseUrl}`,

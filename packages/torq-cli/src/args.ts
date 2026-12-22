@@ -1169,7 +1169,7 @@ export const COMMANDS = {
           '--host <name>    start a new session on this host, with the app as built and no check',
           '--build <dir>    with --host: a sim build made earlier. Without it, one is made or reused',
           '--wait <minutes> with --host: when the sim is taken, ask again every 10 seconds for this long',
-          '--print          print the link and open no browser, for example to open it on a phone. It works once, within 10 minutes',
+          '--print          print the link and open no browser. It works once, within 10 minutes. To open it on another device, such as a phone, the host must be saved by its https address',
           'It needs a person token. An agent gets a link to watch with `torq sim share`.',
         ],
         options: {

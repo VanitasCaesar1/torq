@@ -71,7 +71,7 @@ describe('torq login and torq logout', () => {
   async function run(
     root: string,
     argv: string[],
-    input: { env?: Record<string, string>; stdin?: string; secret?: string } = {},
+    input: { env?: Record<string, string>; stdin?: string; secret?: string | string[] } = {},
   ) {
     calls = []
     opened = []
@@ -122,6 +122,14 @@ describe('torq login and torq logout', () => {
       } finally {
         openFails = false
       }
+    })
+
+    test('says to pipe the token in where there is no terminal', async () => {
+      const root = await app()
+      // The fake's error holds what the command says to do instead.
+      const result = await run(root, ['login'], { secret: [] })
+      expect(result.code).toBe(1)
+      expect(result.err).toContain('Pipe the token in instead, for example: pbpaste | torq login --token-stdin')
     })
 
     test('--token-stdin reads standard input, opens no browser and shows no prompt', async () => {

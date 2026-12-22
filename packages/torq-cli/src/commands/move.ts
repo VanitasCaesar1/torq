@@ -192,14 +192,17 @@ function warnIfLong(ctx: Context, state: MoveState, now: Date): void {
 /** The account id: `--account-id`, `CLOUDFLARE_ACCOUNT_ID`, the one `prepare` kept, then a prompt. */
 async function accountIdFor(ctx: Context, parsed: ParsedCommand, state: MoveState | null): Promise<string> {
   let id = stringOption(parsed.values['account-id']) ?? ctx.env.CLOUDFLARE_ACCOUNT_ID?.trim() ?? state?.accountId ?? ''
-  if (id === '') id = (await ctx.readSecret('Cloudflare account id: ')).trim()
+  if (id === '') {
+    const instead = 'Pass --account-id or set CLOUDFLARE_ACCOUNT_ID instead'
+    id = (await ctx.readSecret('Cloudflare account id: ', instead)).trim()
+  }
   if (!/^[0-9a-f]{32}$/i.test(id)) throw new CliError('the Cloudflare account id is 32 hexadecimal characters')
   return id
 }
 
 /** A secret typed at a prompt: held in memory and registered with the output masker, never written. */
 async function ask(ctx: Context, prompt: string): Promise<string> {
-  const value = (await ctx.readSecret(prompt)).trim()
+  const value = (await ctx.readSecret(prompt, 'Run this command in a terminal, which asks for it')).trim()
   if (value === '') throw new CliError('nothing was typed')
   ctx.registerSecret?.(value)
   return value
