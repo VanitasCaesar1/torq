@@ -95,6 +95,10 @@ jobs:
               - 'packages/torq-native-core/**'
               - 'packages/torq-cli/src/wrangler-config.ts'
               - 'packages/torq-cli/src/errors.ts'
+              # What a sim's live page shares with the gate that serves it.
+              - 'packages/torq-cli/src/sim/host/protocol.ts'
+              - 'packages/torq-cli/src/sim/report/data.ts'
+              - 'packages/torq-cli/src/sim/{text,types}.ts'
               - 'e2e/lib/**'
               - 'bun.lock'
               - 'package.json'

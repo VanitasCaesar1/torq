@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "bun scripts/tokens-ts.ts && vite build",
+    "build": "bun scripts/tokens-ts.ts && vite build && vite build -c vite.sim.config.ts",
+    "build:sim": "vite build -c vite.sim.config.ts",
     "preview": "vite preview",
     "budget": "bun scripts/budget.ts",
     "tokens": "bun scripts/tokens-ts.ts",
