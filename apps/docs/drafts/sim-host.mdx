@@ -96,7 +96,7 @@ torq sim doctor --host vps
 
 ### Over SSH
 
-This is the default. The host listens on `127.0.0.1:7788` on the server only, so it has no open port. Each command opens an SSH tunnel with your own `ssh` and its configuration, and closes it at the end. Whatever `ssh` asks, such as a passphrase, it asks on your terminal. Torq holds the local port itself, and `ssh` forwards to a socket that only your account can open. It turns connection sharing off for its own `ssh`, so a `ControlMaster` connection is not reused.
+This is the default. The host listens on `127.0.0.1:7788` on the server only, so it has no open port. Each command opens an SSH tunnel with your own `ssh` and its configuration, and closes it at the end. Whatever `ssh` asks, such as a passphrase, it asks on your terminal. Torq holds the local port itself, and `ssh` forwards to a socket that only your account can open. It turns connection sharing off for its own `ssh`, so a `ControlMaster` connection is not reused. Proxy settings such as `http_proxy` do not apply to the tunnel.
 
 ### With a domain
 
