@@ -5,6 +5,7 @@ import { findAppRoot } from '../config'
 import type { Context } from '../context'
 import { CliError } from '../errors'
 import { listEmulators, realEmulatorDeps, stopEmulator, type EmulatorDeps } from '../sim/emulator'
+import { HostError } from '../sim/host/client'
 import { findSession, readHosts, SESSION_ID, type SimHost } from '../sim/host/hosts'
 import { dropSession, listTunnels } from '../sim/host/tunnel'
 import { connect, realHostDeps, type HostDeps } from './sim-host'
@@ -62,13 +63,24 @@ export async function simList(
   return 0
 }
 
-async function stopSession(ctx: Context, asked: string, evidence: boolean, deps: HostDeps): Promise<number> {
+async function stopSession(
+  ctx: Context,
+  asked: string,
+  options: { evidence: boolean; force: boolean },
+  deps: HostDeps,
+): Promise<number> {
   const root = findAppRoot(ctx.cwd)
   const { name, host, id } = await findSession(root, asked)
   const connection = await connect(ctx, host, deps)
-  await connection.client.end(id, { evidence }).finally(connection.close)
+  await connection.client
+    .end(id, options)
+    .catch((error: unknown) => {
+      if (!(error instanceof HostError) || error.code !== 'person_in_control') throw error
+      throw new CliError(`a person is driving ${name}/${id}. \`torq sim stop ${name}/${id} --force\` ends it anyway`)
+    })
+    .finally(connection.close)
   await dropSession(root, name, id, deps.tunnel)
-  ctx.out(`Stopped ${name}/${id}${evidence ? ' and deleted its evidence' : ''}`)
+  ctx.out(`Stopped ${name}/${id}${options.evidence ? ' and deleted its evidence' : ''}`)
   return 0
 }
 
@@ -81,13 +93,14 @@ export async function simStop(
   const [asked] = parsed.positionals
   if (asked === undefined) throw new CliError('say which one: torq sim stop <serial|local|session>')
   const evidence = parsed.values.delete === true
+  const force = parsed.values.force === true
   const local = asked === 'local' || asked.startsWith('emulator-')
   // `vps/7f3k`, or `7f3k` alone when the checkout knows a host. Anything else is an emulator's name.
   const [first = '', second] = asked.split('/', 2)
   const session = !local && asked.split('/').length <= 2 && SESSION_ID.test(second ?? first)
   if (session && (second !== undefined || ((await hostsHere(ctx))?.hosts.size ?? 0) > 0))
-    return stopSession(ctx, asked, evidence, hostDeps)
-  if (evidence) throw new CliError('--delete is for a session on a host')
+    return stopSession(ctx, asked, { evidence, force }, hostDeps)
+  if (evidence || force) throw new CliError(`--${evidence ? 'delete' : 'force'} is for a session on a host`)
   if (asked !== 'local') {
     if (!(await stopEmulator(ctx.env, asked, deps)))
       throw new CliError(`Torq runs no emulator "${asked}" on this machine. \`torq sim list\` shows them`)

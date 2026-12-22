@@ -95,6 +95,20 @@ export function tokenOf(db: Database, authorization: string | null, now: number)
   return found
 }
 
+/** Who sends a request or holds a connection: a token, or a page that came in through a link. */
+export type Caller = { kind: 'token'; token: Token } | { kind: 'view'; view: View }
+
+/** One browser that entered a session's page. */
+export interface View {
+  id: string
+  session: string
+  /** A person's: it may drive. The others watch. */
+  opens: boolean
+  /** The token its link was made with. */
+  token: number
+  expiresAt: number
+}
+
 const HOST = /^(\[::1\]|[A-Za-z0-9.-]+)(:\d{1,5})?$/
 
 /** The host and port of a URL made of this text, with a default port left out, or null. */
@@ -115,9 +129,17 @@ export function hostAllowed(host: string | null, origin: string | null): boolean
   return hostOf(`${new URL(origin).protocol}//${host}`) === new URL(origin).host
 }
 
-/** An `Origin`, when there is one, has the host and port of `Host`. */
-export function originAllowed(header: string | null, host: string): boolean {
+/** Whether a request came to the gate's own `https` address. Else it came through localhost, without a certificate. */
+export const isSecure = (host: string, origin: string | null): boolean =>
+  origin !== null && origin.startsWith('https:') && hostOf(`https://${host}`) === new URL(origin).host
+
+/**
+ * An `Origin`, when there is one, is the address the request came to. A page of the same name over plain HTTP is not:
+ * anybody on the way can write one, and some browsers send it the cookies.
+ */
+export function originAllowed(header: string | null, host: string, origin: string | null): boolean {
   if (header === null) return true
+  if (isSecure(host, origin)) return header === origin
   const given = hostOf(header)
-  return given !== null && given !== '' && given === hostOf(`${new URL(header).protocol}//${host}`)
+  return given !== null && header.startsWith('http://') && given === hostOf(`http://${host}`)
 }

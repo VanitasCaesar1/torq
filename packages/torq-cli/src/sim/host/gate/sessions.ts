@@ -2,29 +2,37 @@
 // has it, the limits, and every way it ends. A session ends in one place, once. The result and the state that says so
 // appear only when the check's files are written.
 import type { Database } from 'bun:sqlite'
-import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { maskAll } from '../../../ship/redact'
 import { SHOT_NAMES, shotTitle } from '../../report/data'
-import { writeReports } from '../../report/write'
-import { explain, HEADLINES } from '../../text'
+import { writeSessionReport } from '../../report/write'
+import { HEADLINES } from '../../text'
 import type { SimResult } from '../../types'
 import {
   filesOf,
+  FIRST_SETTINGS,
   LIMITS,
   sentAssets,
   type EndedBy,
   type HostInfo,
-  type LiveMessage,
+  type Mark,
+  type PageMessage,
+  type RefusedInput,
   type Session,
+  type Settings,
   type SlotMessage,
   type StartOrder,
   type Started,
 } from '../protocol'
-import { notFound, Refusal, stillGood, tokenById, type Token } from './auth'
-import type { Evidence } from './evidence'
+import { notFound, Refusal, tokenById, type Caller, type Token } from './auth'
+import { openControl, type Control } from './control'
+import { openDoings, type Doings } from './doings'
+import { readVideos, type Evidence } from './evidence'
 import { DISK_BYTES, type Files } from './files'
-import type { Live } from './live'
+import type { Hello, Live } from './live'
+import { finishLeftover, openRecorder, type Recorder, type VideoRecord } from './recorder'
+import { givenResult, missingResult, writeCheck } from './results'
 import type { Slot, SlotEvents } from './slots'
 import { openTape, readTape, type Tape } from './tape'
 
@@ -39,7 +47,7 @@ export interface SessionsOptions {
   maxMs: number
   keepMs: number
   keepBytes: number
-  limits: { apkBytes: number; packageBytes: number }
+  limits: { apkBytes: number; packageBytes: number; evidenceBytes: number }
   now: () => number
   random: (bytes: number) => Uint8Array
   freeBytes: () => number
@@ -51,16 +59,24 @@ export interface SessionsOptions {
 export interface Sessions {
   claim: (token: Token, order: StartOrder) => Started
   list: (token: Token) => Session[]
-  /** A session the token may see, or a 404. Asking counts as use. */
-  get: (token: Token, id: string) => Session
-  stop: (token: Token, id: string, withEvidence: boolean) => Promise<Session>
-  hello: (id: string) => Extract<LiveMessage, { t: 'hello' }> | null
+  /** A session the caller may see, or a 404. Asking counts as use. */
+  get: (caller: Caller, id: string) => Session
+  stop: (caller: Caller, id: string, options: { evidence: boolean; force: boolean }) => Promise<Session>
+  /** The sim's screen, at most a second old. */
+  picture: (id: string) => Promise<Response>
+  hello: (id: string, caller: Caller) => Hello | null
+  /** What a person's page sent. Says why it is refused, or null. */
+  page: (id: string, view: string, message: PageMessage) => RefusedInput | null
+  heard: (id: string, view: string) => void
+  drives: (id: string, view: string) => boolean
+  /** Tells everyone that the number of watchers changed. */
+  watched: (id: string) => void
   slots: () => HostInfo['slots']
   events: SlotEvents
   tick: () => void
   /** Ends what a gate that was stopped left unfinished. */
   recover: () => Promise<void>
-  /** For a gate that stops: breaks off what is being sent, and waits for the endings under way. */
+  /** For a gate that stops: breaks off what is being sent, and waits for the videos and the endings under way. */
   settled: () => Promise<void>
 }
 
@@ -77,6 +93,16 @@ interface Active {
   boot: string | null
   abort: AbortController
   tape: Tape
+  control: Control
+  doings: Doings
+  recorder: Recorder
+  settings: Settings
+  /** The last picture asked for over HTTP. */
+  screen: { at: number; png: Promise<Blob> } | null
+  /** The check's screenshots, in the order they came. */
+  shots: string[]
+  /** When the slot's clock for the check began, on the gate's. */
+  checkBegan: number | null
   steps: SimResult['steps']
   /** The last lines of the app's log. */
   log: string[]
@@ -84,6 +110,12 @@ interface Active {
   /** The check's result came, and its files are being written or are. */
   writing: Promise<void> | null
   ending: Promise<void> | null
+  /** What it is now could not be written, for a disk that is full. It is tried again every tick. */
+  unsaved: boolean
+  /** Writes the session's report, until that has worked. */
+  report: (() => Promise<void>) | null
+  reporting: boolean
+  reportTries: number
 }
 
 interface Row {
@@ -99,8 +131,15 @@ interface Row {
 
 const STARTING_MS = 600_000
 const SWEEP_MS = 600_000
+/** What is marked besides an agent's reading. So nobody can fill the tape to hide what they do next. */
+const MARKS = 5000
+const SCREEN_MS = 1000
+/** With less than this left on the disk, sessions end while there is still room to write how. */
+const LAST_BYTES = 512 * 1024 * 1024
 /** The lines of the log a new viewer gets. */
 const TAIL = 400
+/** How often a report that could not be written is tried again, once the session itself could be. */
+const REPORT_TRIES = 10
 /** Four of them make an id. No look-alikes. */
 const ID_LETTERS = '23456789abcdefghjkmnpqrstuvwxyz'
 const ROW = 'id, token, slot, state, start_order, claimed_at, ended_at, bytes'
@@ -137,110 +176,91 @@ export function openSessions(options: SessionsOptions): Sessions {
     if (session.state === 'ended') return session
     const latest = claimedAt + options.maxMs
     const idle = session.state === 'open' && options.live().viewers(session.id) === 0
-    return { ...session, endsAt: iso(idle ? Math.min(latest, usedAt + options.idleMs) : latest) }
+    return {
+      ...session,
+      watchers: options.live().watchers(session.id),
+      endsAt: iso(idle ? Math.min(latest, usedAt + options.idleMs) : latest),
+    }
+  }
+
+  /**
+   * Writes what the session is now. The database comes last, because a gate that starts repairs the sessions without an
+   * `ended_at`. A full disk changes nothing for those who watch: `tick` tries again.
+   */
+  function store(active: Active): void {
+    const session = describe(active)
+    try {
+      active.tape.flush()
+      evidence.save(session)
+      // Only `recover` needs the order, which may be 2 MB, and only until the session has ended.
+      db.query(
+        `UPDATE sessions SET state = ?1, result = ?2, bytes = ?3, message = ?4, ended_by = ?5, ended_at = ?6,
+         start_order = CASE WHEN ?6 IS NULL THEN start_order ELSE '' END WHERE id = ?7`,
+      ).run(
+        session.state,
+        session.result === null ? null : JSON.stringify(session.result),
+        evidence.bytes(session.id),
+        session.message,
+        session.endedBy,
+        session.endedAt === null ? null : Date.parse(session.endedAt),
+        session.id,
+      )
+      active.unsaved = false
+    } catch (error) {
+      if (!active.unsaved) complain(`Session ${session.id} could not be saved. It is tried again`, error)
+      active.unsaved = true
+    }
   }
 
   function changed(active: Active): void {
-    const session = describe(active)
-    evidence.save(session)
-    db.query('UPDATE sessions SET state = ?, result = ?, bytes = ? WHERE id = ?').run(
-      session.state,
-      session.result === null ? null : JSON.stringify(session.result),
-      evidence.bytes(session.id),
-      session.id,
-    )
-    options.live().publish(session.id, { t: 'session', session })
+    store(active)
+    options.live().publish(active.session.id, { t: 'session', session: describe(active) })
   }
 
-  function mark(
-    active: Active,
-    ...[kind, text, tone]: Parameters<Tape['add']> extends [number, ...infer R] ? R : never
-  ) {
-    const added = active.tape.add(now() - active.claimedAt, kind, text, tone)
+  /** Writes a mark at `at`, which is on the gate's clock. */
+  function markAt(active: Active, at: number, kind: Mark['kind'], text: string, tone: Mark['tone'] = null): void {
+    const added = active.tape.add(at - active.claimedAt, kind, text, tone)
     options.live().publish(active.session.id, { t: 'mark', mark: added })
+    if (added.n >= MARKS) void end(active, 'too_long')
   }
 
-  // ---- the check's files --------------------------------------------------------------------------------------------
+  function mark(active: Active, kind: Mark['kind'], text: string, tone: Mark['tone'] = null): void {
+    active.doings.flush()
+    markAt(active, now(), kind, text, tone)
+  }
 
-  /** Writes what a check leaves. `listed` is false for a result the gate made, which names no files. */
-  async function report(active: Active, result: SimResult, crash: string | null, listed: boolean): Promise<void> {
-    const folder = evidence.folder(active.session.id)
-    const out = join(folder, 'check')
+  /** Where a video begins: on the clock of the check's steps, or since the claim. */
+  const offsetOf =
+    ({ claimedAt, checkBegan }: Active) =>
+    (part: 'check' | 'session', startedAt: number): number =>
+      startedAt - (part === 'check' ? (checkBegan ?? claimedAt) : claimedAt)
+
+  // ---- the check's result -------------------------------------------------------------------------------------------
+
+  const about = ({ session, order }: Active) => ({ id: session.id, host: options.name, order })
+
+  async function report(
+    active: Active,
+    made: { result: SimResult; crash: string | null; videos: VideoRecord[]; listed: boolean },
+  ): Promise<void> {
     try {
-      if (listed) {
-        // Made from what the gate wrote: the report reads the files it names, so a slot's own list is never used.
-        const shots = SHOT_NAMES.filter((name) => existsSync(join(out, 'shots', `${name}.png`)))
-        result.files = [
-          ...shots.map((name) => `shots/${name}.png`),
-          ...(existsSync(join(folder, 'app.log')) ? ['app.log'] : []),
-          'result.json',
-        ]
-      }
-      const written = await writeReports(out, { result, videos: [], crash, log: active.log }, {})
-      if (listed) result.files.push(...written)
-      // The design keeps the crash record beside the log, not among the check's files.
-      if (crash !== null) renameSync(join(out, 'crash.txt'), join(folder, 'crash.txt'))
-      writeFileSync(join(out, 'result.json'), `${JSON.stringify(result, null, 2)}\n`, { mode: 0o600 })
+      await writeCheck(evidence.folder(active.session.id), { ...made, log: active.log })
     } catch (error) {
       complain(`Session ${active.session.id}: its report was not written`, error)
     }
   }
 
-  /** What a check's result says about what was checked. The gate has it from the order, never from a slot. */
-  function ordered({ order }: Active): Pick<SimResult, 'appId' | 'nativeCode' | 'update' | 'build'> {
-    const update = order.update as NonNullable<StartOrder['update']>
-    const { commit, codeSha256, frameworkId, abi, apkSha256, versionName, versionCode } = order.build
-    return {
-      appId: order.build.appId,
-      nativeCode: order.nativeCode,
-      update: {
-        commit: order.git.commit,
-        dirty: order.git.dirty,
-        codeSha256: update.codeSha256,
-        assetsSha256: update.assetsSha256,
-        frameworkId: update.frameworkId,
-      },
-      build: { commit, codeSha256, frameworkId, abi, apkSha256, versionName, versionCode },
-    }
-  }
-
-  function madeResult(active: Active, reason: 'stopped' | 'sim_died'): SimResult {
-    const { session } = active
-    return mask({
-      v: 1,
-      id: session.id,
-      ...ordered(active),
-      result: 'inconclusive',
-      exitCode: 3,
-      reason,
-      explanation: explain('inconclusive', reason),
-      attempts: [],
-      sim: null,
-      timings: { bootMs: null, firstContactMs: null, downloadMs: null, healthyMs: null },
-      steps: active.steps,
-      extras: [],
-      then: null,
-      files: [],
-      session: { host: options.name, id: session.id, watchUrl: null },
-      startedAt: iso(active.claimedAt),
-      finishedAt: iso(now()),
-    })
-  }
-
   async function keepResult(active: Active, message: Extract<SlotMessage, { t: 'result' }>): Promise<void> {
-    const { id } = active.session
-    const result = mask<SimResult>({
-      ...message.result,
-      ...ordered(active),
-      // A slot does not know the session's name, and may not name files of the gate's.
-      id,
-      session: { host: options.name, id, watchUrl: null },
-      files: [],
-    })
-    await report(active, result, mask(message.crash), true)
+    // What comes from here on belongs to the session, and the check's videos are whole before anybody gets the result.
+    const videos = await active.recorder.to('session')
+    const result = mask(givenResult(about(active), message))
+    await report(active, { result, crash: mask(message.crash), videos, listed: true })
     active.session.result = result
     const tone = result.result === 'healthy' ? 'good' : result.result === 'inconclusive' ? null : 'bad'
     mark(active, 'step', HEADLINES[result.result], tone)
+    // A gate that is killed while the session ends still has the result.
+    if (active.ending === null) changed(active)
+    else store(active)
   }
 
   // ---- the end ------------------------------------------------------------------------------------------------------
@@ -254,47 +274,88 @@ export function openSessions(options: SessionsOptions): Sessions {
       // A slot that got a file is used up.
       if (active.boot !== null) active.slot.end()
     }
-    active.ending = finish(active, by, message).catch((error) =>
-      complain(`Session ${active.session.id} did not end cleanly`, error),
-    )
+    // Not at once, so that `ending` is set when `finish` does something that would end the session again.
+    active.ending = Promise.resolve()
+      .then(() => finish(active, by, message))
+      .catch((error) => complain(`Session ${active.session.id} did not end cleanly`, error))
     return active.ending
   }
 
   async function finish(active: Active, by: EndedBy, message: string | null): Promise<void> {
     const { session, order } = active
     if (active.writing !== null) await active.writing
+    active.doings.flush()
+    const folder = evidence.folder(session.id)
+    const left = active.slot === null ? finishLeftover(folder, offsetOf(active)) : active.recorder.end()
+    const videos = await left.catch((error: unknown): VideoRecord[] => {
+      complain(`Session ${session.id}: its videos were not finished`, error)
+      return []
+    })
     const reason = NO_RESULT[by]
+    const at = now()
     if (order.update !== null && session.result === null && reason !== undefined) {
-      const result = madeResult(active, reason)
-      await report(active, result, null, false)
+      const times = { startedAt: iso(active.claimedAt), finishedAt: iso(at) }
+      const result = mask(missingResult(about(active), { reason, steps: active.steps, ...times }))
+      await report(active, { result, crash: null, videos, listed: false })
       session.result = result
     }
-    const at = now()
-    Object.assign(session, {
+    const ended: Session = {
+      ...session,
       state: 'ended',
+      endedAt: iso(at),
       endedBy: by,
       message,
       endsAt: null,
       watchers: 0,
       evidenceUntil: iso(at + options.keepMs),
-    } satisfies Partial<Session>)
-    // Only `recover` needs the order, which may be 2 MB, and only until the session has ended.
-    db.query("UPDATE sessions SET ended_at = ?, ended_by = ?, message = ?, start_order = '' WHERE id = ?").run(
-      at,
-      by,
-      message,
-      session.id,
-    )
-    changed(active)
+    }
+    const crash = existsSync(join(folder, 'crash.txt'))
+      ? readFileSync(join(folder, 'crash.txt'), 'utf8').trimEnd()
+      : null
+    const input = { session: ended, marks: active.tape.marks, videos, crash, log: active.log }
+    active.report = () => writeSessionReport(folder, input)
+    await active
+      .report()
+      .then(() => (active.report = null))
+      .catch((error) => complain(`Session ${session.id}: its report was not written`, error))
+    // From here on nothing waits, so nobody meets a session that has half ended.
+    Object.assign(session, ended)
+    store(active)
     options.live().end(session.id, { t: 'session', session })
-    live.delete(session.id)
+    leave(active)
+  }
+
+  /** A session that has ended and is saved is on the disk alone. */
+  function leave(active: Active): void {
+    if (active.unsaved) return
+    // The disk may have been full when the report was written. It has room again: the session was saved.
+    if (active.report !== null && active.reportTries < REPORT_TRIES) {
+      if (active.reporting) return
+      active.reporting = true
+      active.reportTries++
+      void active
+        .report()
+        .then(() => {
+          active.report = null
+          store(active)
+        })
+        .catch(() => undefined)
+        .finally(() => (active.reporting = false))
+      return
+    }
+    live.delete(active.session.id)
     sweepEvidence()
   }
 
-  function removeEvidence(id: string): void {
+  /** Deletes what a session left. `session` when the database may not know yet that it has ended. */
+  function removeEvidence(id: string, session: Session | null = null): void {
+    live.delete(id)
     evidence.remove(id)
     // The row stays: it is what keeps a used start of a slot from getting a second session.
-    db.query("UPDATE sessions SET bytes = -1, result = NULL, start_order = '' WHERE id = ?").run(id)
+    db.query(
+      `UPDATE sessions SET bytes = -1, result = NULL, start_order = '', state = 'ended',
+         ended_at = coalesce(ended_at, ?), ended_by = coalesce(ended_by, ?) WHERE id = ?`,
+    ).run(session === null ? null : Date.parse(session.endedAt ?? iso(now())), session?.endedBy ?? null, id)
   }
 
   /** What is too old goes, then the oldest until the rest fits. Never a session that has not ended. */
@@ -354,7 +415,9 @@ export function openSessions(options: SessionsOptions): Sessions {
     const free = slots.filter((slot) => !assigned.has(slot.name) && slot.condition().state !== 'off')
     const slot = free.find((entry) => entry.condition().state === 'ready') ?? free[0]
     if (slot !== undefined) return { slot, replaced: null }
-    const own = [...assigned.values()].find((entry) => entry.token === token.id && entry.session.state === 'open')
+    const own = [...assigned.values()].find(
+      (entry) => entry.token === token.id && entry.session.state === 'open' && entry.control.holder().by !== 'person',
+    )
     if (own !== undefined) {
       const taken = own.slot as Slot
       void end(own, 'replaced')
@@ -367,6 +430,56 @@ export function openSessions(options: SessionsOptions): Sessions {
     }
     const freeAt = busy.map((entry) => describe(entry).endsAt as string).sort()[0] as string
     throw new Refusal(409, 'busy', 'Every sim of this host is in use', { freeAt })
+  }
+
+  /** The end of the app's log on the disk. */
+  function tailOf(id: string): string[] {
+    const file = join(evidence.folder(id), 'app.log')
+    return existsSync(file) ? readFileSync(file, 'utf8').trimEnd().split('\n').slice(-TAIL) : []
+  }
+
+  /** A session with everything that belongs to it while it is on its way. */
+  function begin(given: Pick<Active, 'session' | 'token' | 'order' | 'slot' | 'claimedAt' | 'steps'>): Active {
+    const { session, order, claimedAt } = given
+    const folder = evidence.folder(session.id)
+    const first = order.update === null ? 'session' : order.video ? 'check' : null
+    const active: Active = {
+      ...given,
+      usedAt: claimedAt,
+      boot: null,
+      abort: new AbortController(),
+      tape: openTape(join(folder, 'tape.jsonl'), (error) =>
+        complain(`Session ${session.id}: its tape could not be written. It is tried again`, error),
+      ),
+      control: openControl({
+        now,
+        open: () => active.session.state === 'open' && active.ending === null,
+        send: (message) => active.slot?.send(message),
+        changed: (event) => controlled(active, event),
+      }),
+      doings: openDoings({ now, mark: (at, text) => markAt(active, at, 'person', text) }),
+      recorder: openRecorder({
+        folder,
+        now,
+        first,
+        offset: (part, startedAt) => offsetOf(active)(part, startedAt),
+        log: (line) => log(`Session ${session.id}: ${mask(line)}`),
+        problem: () => mark(active, 'step', 'The recording stopped', 'bad'),
+      }),
+      settings: { ...FIRST_SETTINGS },
+      screen: null,
+      shots: [],
+      checkBegan: null,
+      log: given.slot === null ? tailOf(session.id) : [],
+      logBytes: 0,
+      writing: null,
+      ending: null,
+      unsaved: false,
+      report: null,
+      reporting: false,
+      reportTries: 0,
+    }
+    return active
   }
 
   function newId(): string {
@@ -399,6 +512,7 @@ export function openSessions(options: SessionsOptions): Sessions {
       watchers: 0,
       createdAt: iso(at),
       endsAt: iso(at + options.maxMs),
+      endedAt: null,
       endedBy: null,
       message: null,
       result: null,
@@ -410,22 +524,7 @@ export function openSessions(options: SessionsOptions): Sessions {
     ).run(id, session.kind, slot.name, token.id, JSON.stringify(order), at, at)
     evidence.create(id)
     evidence.save(session)
-    const active: Active = {
-      session,
-      token: token.id,
-      order,
-      slot,
-      claimedAt: at,
-      usedAt: at,
-      boot: null,
-      abort: new AbortController(),
-      tape: openTape(join(evidence.folder(id), 'tape.jsonl')),
-      steps: [],
-      log: [],
-      logBytes: 0,
-      writing: null,
-      ending: null,
-    }
+    const active = begin({ session, token: token.id, order, slot, claimedAt: at, steps: [] })
     live.set(id, active)
     assigned.set(slot.name, active)
     send(active)
@@ -478,6 +577,67 @@ export function openSessions(options: SessionsOptions): Sessions {
     changed(active)
   }
 
+  // ---- what a person does -------------------------------------------------------------------------------------------
+
+  const CONTROL_MARKS = {
+    took: 'A person took over',
+    drives: null,
+    gave: 'The person handed back',
+    left: 'The person left',
+    idle: 'The person did nothing for 2 minutes',
+  } as const
+
+  function controlled(active: Active, event: keyof typeof CONTROL_MARKS): void {
+    active.usedAt = now()
+    const text = CONTROL_MARKS[event]
+    if (text !== null) mark(active, 'control', text)
+    options.live().tell(active.session.id, (caller) => ({
+      t: 'control',
+      ...active.control.seen(caller.kind === 'view' ? caller.view.id : null),
+    }))
+  }
+
+  function page(id: string, view: string, message: PageMessage): RefusedInput | null {
+    const active = live.get(id)
+    if (active === undefined || active.ending !== null) return 'not_open'
+    const { control } = active
+    if (message.t === 'take') return control.take(view)
+    if (message.t === 'give') return control.give(view)
+    const why = control.allows(view)
+    if (why !== null) return why
+    active.usedAt = now()
+    active.slot?.send({ t: 'input', input: message })
+    active.doings.saw(message)
+    if (message.t === 'setting') {
+      Object.assign(active.settings, { [message.name]: message.value })
+      options.live().publish(id, message)
+    } else if (message.t === 'touch' && message.phase === 'down')
+      options.live().publish(id, { t: 'touch', x: message.x, y: message.y, by: 'person' })
+    return null
+  }
+
+  /** The sim's screen. During a check nothing may touch the sim, so it is the newest of the check's screenshots. */
+  async function picture(id: string): Promise<Response> {
+    const active = live.get(id)
+    if (active === undefined) throw new Refusal(409, 'ended', 'The session has ended')
+    active.usedAt = now()
+    if (active.session.state !== 'open') {
+      const newest = active.shots.at(-1)
+      if (newest === undefined) throw notFound()
+      return evidence.serve(id, `check/shots/${newest}.png`, null)
+    }
+    // Every viewer without a decoder asks once a second. They share one answer, whose bytes are in memory once, however
+    // many ask and never read it.
+    if (active.screen === null || now() - active.screen.at >= SCREEN_MS)
+      active.screen = { at: now(), png: (active.slot as Slot).screen().then((png) => new Blob([png])) }
+    try {
+      return evidence.picture(await active.screen.png)
+    } catch (error) {
+      complain(`Session ${id}`, error)
+      throw new Refusal(503, 'no_sim', 'The sim gave no picture')
+    }
+  }
+
   // ---- what a slot says ---------------------------------------------------------------------------------------------
 
   /** The session this message is for: one whose files went to this very start of the slot. */
@@ -491,6 +651,8 @@ export function openSessions(options: SessionsOptions): Sessions {
     if (message.t === 'step') {
       if (!check || active.writing !== null || active.steps.length >= LIMITS.steps) return
       const step = mask({ at: message.at, what: message.what, detail: message.detail })
+      // A message is never early, so the smallest difference is the closest.
+      active.checkBegan = Math.min(active.checkBegan ?? Infinity, now() - message.at)
       active.steps.push(step)
       checking(active)
       mark(active, 'step', step.detail === null ? step.what : `${step.what}: ${step.detail}`)
@@ -501,9 +663,14 @@ export function openSessions(options: SessionsOptions): Sessions {
         if (active.logBytes <= LIMITS.logBytes) lines.push(line)
       }
       if (lines.length === 0) return
-      appendFileSync(join(evidence.folder(active.session.id), 'app.log'), lines.map((line) => `${line}\n`).join(''), {
-        mode: 0o600,
-      })
+      try {
+        const text = lines.map((line) => `${line}\n`).join('')
+        appendFileSync(join(evidence.folder(active.session.id), 'app.log'), text, { mode: 0o600 })
+      } catch (error) {
+        // Those who watch still get them.
+        if (!active.unsaved) complain(`Session ${active.session.id}: its log could not be written`, error)
+        active.unsaved = true
+      }
       active.log = [...active.log, ...lines].slice(-TAIL)
       options.live().publish(active.session.id, { t: 'log', lines })
     } else if (message.t === 'result') {
@@ -513,10 +680,11 @@ export function openSessions(options: SessionsOptions): Sessions {
       )
       // A sim that died leaves nothing to keep open.
       if (!active.order.keep || message.result.reason === 'sim_died') void end(active, 'finished')
-      else void active.writing.then(() => open(active))
     } else if (message.t === 'opened') {
       if (!check) open(active)
-    } else void end(active, 'failed', mask(message.message))
+      else if (active.order.keep && active.writing !== null) void active.writing.then(() => open(active))
+    } else if (message.t === 'stopped') active.control.stopped(message.turn)
+    else void end(active, 'failed', mask(message.message))
   }
 
   const events: SlotEvents = {
@@ -542,7 +710,20 @@ export function openSessions(options: SessionsOptions): Sessions {
       const file = join(evidence.folder(active.session.id), 'check', 'shots', `${name}.png`)
       const first = !existsSync(file)
       writeFileSync(file, png, { mode: 0o600 })
+      active.shots = [...active.shots.filter((shot) => shot !== name), name]
       if (first) mark(active, 'shot', shotTitle(name))
+    },
+    settings(slot, settings) {
+      const active = hearing(slot)
+      if (active === null || active.ending !== null) return
+      active.recorder.settings(settings)
+      options.live().settings(active.session.id, settings)
+    },
+    picture(slot, picture) {
+      const active = hearing(slot)
+      if (active === null || active.ending !== null) return
+      active.recorder.picture(picture)
+      options.live().picture(active.session.id, picture)
     },
     closed(slot) {
       const active = assigned.get(slot.name)
@@ -556,10 +737,14 @@ export function openSessions(options: SessionsOptions): Sessions {
   const rowOf = (id: string): Row | null =>
     db.query(`SELECT ${ROW} FROM sessions WHERE id = ? AND bytes >= 0`).get(id) as Row | null
 
-  /** 404 for another token's session, so an agent can't learn which exist. */
-  function owned(token: Token, id: string): void {
+  /** 404 for another token's session, so an agent can't learn which exist. A view has one session. */
+  function owned(caller: Caller, id: string): void {
     const row = rowOf(id)
-    if (row === null || (token.kind !== 'person' && row.token !== token.id)) throw notFound()
+    const own =
+      caller.kind === 'view'
+        ? caller.view.session === id
+        : caller.token.kind === 'person' || row?.token === caller.token.id
+    if (row === null || !own) throw notFound()
   }
 
   function current(id: string): Session | null {
@@ -567,8 +752,8 @@ export function openSessions(options: SessionsOptions): Sessions {
     return active === undefined ? evidence.load(id) : describe(active)
   }
 
-  function get(token: Token, id: string): Session {
-    owned(token, id)
+  function get(caller: Caller, id: string): Session {
+    owned(caller, id)
     const active = live.get(id)
     if (active !== undefined) active.usedAt = now()
     const session = current(id)
@@ -588,33 +773,50 @@ export function openSessions(options: SessionsOptions): Sessions {
         .all(token.kind, token.id) as { id: string }[]
       return rows.flatMap(({ id }) => current(id) ?? [])
     },
-    async stop(token, id, withEvidence) {
-      owned(token, id)
-      if (withEvidence && token.kind !== 'person')
-        throw new Refusal(403, 'not_allowed', 'Only a person token deletes evidence')
+    async stop(caller, id, { evidence: withEvidence, force }) {
+      owned(caller, id)
+      const isPerson = caller.kind === 'token' && caller.token.kind === 'person'
+      if (withEvidence && !isPerson) throw new Refusal(403, 'not_allowed', 'Only a person token deletes evidence')
       const active = live.get(id)
-      if (active !== undefined) await end(active, 'stopped')
-      const session = get(token, id)
-      if (withEvidence) removeEvidence(id)
+      if (active !== undefined) {
+        const holder = active.control.holder()
+        const mine = caller.kind === 'view' && holder.by === 'person' && holder.view === caller.view.id
+        if (holder.by === 'person' && !mine && !(isPerson && force))
+          throw new Refusal(409, 'person_in_control', 'A person is driving this sim')
+        await end(active, 'stopped')
+      }
+      const session = get(caller, id)
+      if (withEvidence) removeEvidence(id, session)
       return session
     },
-    hello(id) {
+    picture,
+    page,
+    heard: (id, view) => live.get(id)?.control.heard(view),
+    drives(id, view) {
+      const holder = live.get(id)?.control.holder()
+      return holder?.by === 'person' && holder.view === view
+    },
+    watched(id) {
+      const active = live.get(id)
+      if (active !== undefined && active.ending === null)
+        options.live().publish(id, { t: 'session', session: describe(active) })
+    },
+    hello(id, caller) {
       const session = current(id)
       if (session === null) return null
       const active = live.get(id)
       if (active !== undefined) active.usedAt = now()
+      const view = caller.kind === 'view' ? caller.view : null
       const folder = evidence.folder(id)
-      let tail = active?.log
-      if (tail === undefined)
-        tail = existsSync(join(folder, 'app.log'))
-          ? readFileSync(join(folder, 'app.log'), 'utf8').trimEnd().split('\n').slice(-TAIL)
-          : []
       return {
         t: 'hello',
         session,
+        you: { view: view?.id ?? null, may: view?.opens === true ? 'control' : 'watch' },
+        control: active?.control.seen(view?.id ?? null) ?? { by: 'nobody', you: false, stopping: false },
+        settings: active?.settings ?? FIRST_SETTINGS,
         marks: active?.tape.marks ?? readTape(join(folder, 'tape.jsonl')),
         shots: SHOT_NAMES.filter((name) => existsSync(join(folder, 'check', 'shots', `${name}.png`))),
-        log: tail,
+        log: view !== null && !view.opens ? null : (active?.log ?? tailOf(id)),
         now: now(),
       }
     },
@@ -626,14 +828,28 @@ export function openSessions(options: SessionsOptions): Sessions {
     tick() {
       // A session that waits to be sent does not have this start of the slot, so a used one is told again.
       for (const slot of options.slots()) slot.tick(hearing(slot) !== null)
+      const full = live.size > 0 && options.freeBytes() < LAST_BYTES
       for (const active of live.values()) {
+        if (active.unsaved) store(active)
+        if (active.session.state === 'ended') leave(active)
         if (active.ending !== null) continue
+        if (full) {
+          void end(active, 'failed', 'The disk of the host is full')
+          continue
+        }
+        active.doings.tick()
         const { state } = active.session
+        // Not known what still moves on the sim.
+        if (!active.control.tick()) {
+          void end(active, 'slot_died')
+          continue
+        }
         const token = tokenById(db, active.token)
         // A token that only expired lets its sessions run out.
         if (token?.revokedAt !== null) void end(active, 'revoked')
         else if (state === 'starting' && now() - active.claimedAt >= STARTING_MS) void end(active, 'not_started')
         else if (now() - active.claimedAt >= options.maxMs) void end(active, 'too_long')
+        else if (active.recorder.bytes() + active.logBytes >= options.limits.evidenceBytes) void end(active, 'too_long')
         else if (state === 'starting' && active.boot === null) {
           if (active.slot?.condition().state === 'off') void end(active, 'not_started')
           else send(active)
@@ -642,7 +858,7 @@ export function openSessions(options: SessionsOptions): Sessions {
           else if (now() - active.usedAt >= options.idleMs) void end(active, 'idle')
         }
       }
-      if (now() - sweptAt >= SWEEP_MS) {
+      if (Math.abs(now() - sweptAt) >= SWEEP_MS) {
         sweptAt = now()
         sweep()
       }
@@ -659,40 +875,52 @@ export function openSessions(options: SessionsOptions): Sessions {
             'gate_restarted',
             row.id,
           )
+          // Nobody can ask for what is there.
+          evidence.remove(row.id)
           continue
         }
-        const marks = readTape(join(evidence.folder(row.id), 'tape.jsonl'))
-        const active: Active = {
+        const folder = evidence.folder(row.id)
+        // The check's own clock, as its finished videos have it. Without one nothing is measured against it.
+        const clip = readVideos(folder).find((one) => one.name.startsWith('check/') && one.offsetMs !== undefined)
+        const checkBegan = clip === undefined ? null : clip.startedAt - (clip.offsetMs as number)
+        const since = checkBegan === null ? 0 : checkBegan - row.claimed_at
+        const marks = readTape(join(folder, 'tape.jsonl'))
+        const active = begin({
           session,
           token: row.token,
           order: JSON.parse(row.start_order) as StartOrder,
           slot: null,
           claimedAt: row.claimed_at,
-          usedAt: row.claimed_at,
-          boot: null,
-          abort: new AbortController(),
-          tape: openTape(join(evidence.folder(row.id), 'tape.jsonl')),
           // The steps that were received are on the tape.
           steps: marks
             .filter((entry) => entry.kind === 'step')
-            .map((entry) => ({ at: entry.at, what: entry.text, detail: null })),
-          log: [],
-          logBytes: 0,
-          writing: null,
-          ending: null,
-        }
+            // Not all are the check's own.
+            .slice(0, LIMITS.steps)
+            .map((entry) => ({ at: Math.max(0, entry.at - since), what: entry.text, detail: null })),
+        })
+        active.checkBegan = checkBegan
         live.set(row.id, active)
-        await end(active, 'gate_restarted')
+        if (session.state !== 'ended') await end(active, 'gate_restarted')
+        else {
+          // Only the database was not told.
+          store(active)
+          leave(active)
+        }
       }
       sweep()
     },
     async settled() {
       closing = true
-      for (const active of live.values()) active.abort.abort()
-      await Promise.all([...live.values()].flatMap((active) => active.ending ?? active.writing ?? []))
+      for (const active of live.values()) {
+        active.doings.flush()
+        active.abort.abort()
+      }
+      // The videos are finished here, while their pictures are in memory. The rest is for the next gate.
+      await Promise.all(
+        [...live.values()].map(
+          (active) => active.ending ?? active.writing?.then(active.recorder.end) ?? active.recorder.end(),
+        ),
+      )
     },
   }
 }
-
-/** Whether a token may still be on a connection. */
-export const tokenGood = (db: Database, id: number, now: number): boolean => stillGood(tokenById(db, id), now)

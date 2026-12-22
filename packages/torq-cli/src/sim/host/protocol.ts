@@ -30,7 +30,15 @@ export const LIMITS = {
   linesPerMessage: 100,
   lineLength: 4000,
   crashBytes: MB,
+  /** One session's videos and log. Going on without a recording would hide what is done, so the session ends. */
+  evidenceBytes: 2048 * MB,
   shotBytes: 10 * MB,
+  /** The settings of a stream, and one picture of it. */
+  streamSettingsBytes: 1024,
+  pictureBytes: 4 * MB,
+  /** One text a page sends to be typed, and one message of a page. */
+  typedLength: 300,
+  pageMessageBytes: 4096,
   /** The body of a request that is not a file. */
   jsonBytes: 2 * MB,
   /** One text message between gate and slot. A result with its crash record is the longest. */
@@ -70,9 +78,11 @@ export interface Session {
   /** The token's name. */
   startedBy: string
   watchers: number
+  /** When it got its slot. The marks count from here. */
   createdAt: string
   /** The earlier of the two limits. */
   endsAt: string | null
+  endedAt: string | null
   endedBy: EndedBy | null
   /** Why it `failed`. */
   message: string | null
@@ -126,6 +136,78 @@ export interface Started {
 export interface EvidenceFile {
   name: string
   size: number
+  /** For a video that is finished: when its first picture came. */
+  startedAt?: string
+  /** The same, since the check began or, after it, the session. */
+  offsetMs?: number
+  seconds?: number
+}
+
+/** Who drives the sim, as one viewer sees it. */
+export interface ControlState {
+  by: 'nobody' | 'agent' | 'person'
+  /** The viewer that gets this message is the person who drives. */
+  you: boolean
+  /** The agent is still being ended: input is refused until this is false. */
+  stopping: boolean
+}
+
+export const SETTINGS = {
+  night: ['off', 'on'],
+  text: ['default', 'large', 'largest'],
+  rotate: ['portrait', 'landscape'],
+  network: ['normal', 'offline'],
+} as const
+export type Settings = { [N in keyof typeof SETTINGS]: (typeof SETTINGS)[N][number] }
+/** What a session opens with. */
+export const FIRST_SETTINGS: Settings = { night: 'off', text: 'default', rotate: 'portrait', network: 'normal' }
+
+export const KEYS = [
+  'back',
+  'home',
+  'recents',
+  'enter',
+  'backspace',
+  'delete',
+  'tab',
+  'up',
+  'down',
+  'left',
+  'right',
+] as const
+export type Key = (typeof KEYS)[number]
+
+/** What a person does with the sim. `x` and `y` go from 0 to 1. */
+export type Input =
+  | { t: 'touch'; phase: 'down' | 'move' | 'up'; id: number; x: number; y: number }
+  /** In steps of a mouse wheel. Positive `dy` shows what is further down, as in a browser. */
+  | { t: 'scroll'; x: number; y: number; dx: number; dy: number }
+  | { t: 'text'; text: string }
+  | { t: 'key'; key: Key }
+  | SettingInput
+export type SettingInput = { [N in keyof Settings]: { t: 'setting'; name: N; value: Settings[N] } }[keyof Settings]
+
+/** From a person's page. */
+export type PageMessage = Input | { t: 'take' } | { t: 'give' }
+
+export type RefusedInput = 'not_open' | 'not_driving' | 'stopping' | 'someone_drives'
+
+/** The body of `POST /v1/sessions/:id/links`, and of its answer. */
+export interface LinkOrder {
+  /** `w` watches: many uses. `p` is a person's: one use, 10 minutes. */
+  kind: 'w' | 'p'
+  /** Minutes a `w` link lasts at most. It never outlives the session. */
+  for: number | null
+}
+export interface Link {
+  url: string
+  expiresAt: string
+}
+
+/** The body of `POST /v1/enter`: the session, and what stood after the `#` of the link. */
+export interface Enter {
+  session: string
+  secret: string
 }
 
 export type ErrorCode =
@@ -141,6 +223,10 @@ export type ErrorCode =
   | 'busy'
   | 'no_sim'
   | 'disk_full'
+  | 'bad_link'
+  | 'ended'
+  | 'not_ended'
+  | 'person_in_control'
   | 'failed'
 
 /** The body of every refusal. */
@@ -198,21 +284,54 @@ export type SlotMessage =
   | { t: 'step'; at: number; what: string; detail: string | null }
   | { t: 'log'; lines: string[] }
   | { t: 'result'; result: SimResult; crash: string | null }
+  /** The app is open, and the first picture of the live stream is sent. */
   | { t: 'opened' }
+  /** Nothing that an agent started touches the sim any more. `turn` is the one of `stop-agent`. */
+  | { t: 'stopped'; turn: number; daemonEnded: boolean }
   | { t: 'failed'; message: string }
 
 /** From the gate, as text on the slot's socket. */
-export type GateMessage = { t: 'end' }
+export type GateMessage =
+  /** Already allowed: it comes from the person who drives. */
+  | { t: 'input'; input: Input }
+  | { t: 'stop-agent'; turn: number }
+  /** A person has given up control. */
+  | { t: 'free-agent' }
+  | { t: 'end' }
 
 /** From the gate to a viewer of `GET /v1/sessions/:id/live`, as text. */
 export type LiveMessage =
-  | { t: 'hello'; session: Session; marks: Mark[]; shots: string[]; log: string[]; now: number }
+  | {
+      t: 'hello'
+      session: Session
+      /** `view` is null for a token. */
+      you: { view: string | null; may: 'watch' | 'control' }
+      control: ControlState
+      settings: Settings
+      marks: Mark[]
+      shots: string[]
+      /** Null for a watcher, who does not get the log. */
+      log: string[] | null
+      now: number
+    }
   | { t: 'session'; session: Session }
+  | ({ t: 'control' } & ControlState)
+  /** One of the sim's settings has another value now. */
+  | SettingInput
   | { t: 'mark'; mark: Mark }
   | { t: 'log'; lines: string[] }
+  /** Where a tap landed, for the ring. */
+  | { t: 'touch'; x: number; y: number; by: 'agent' | 'person' }
+  | { t: 'refused'; what: PageMessage['t']; why: RefusedInput }
 
-/** The first byte of a binary message from the slot. */
-export const BINARY = { shot: 0x03 } as const
+/** Why the gate closes a page's connection. The page does not try again after any of them. */
+export const CLOSE = { viewEnded: 4401, noSession: 4404, tooMany: 4408, oldPage: 4409 } as const
+
+/**
+ * The first byte of a binary message. The slot sends all three to the gate, and the gate passes the first two on to
+ * its viewers as they are.
+ */
+export const BINARY = { settings: 0x01, picture: 0x02, shot: 0x03 } as const
 
 // ---- parsers -------------------------------------------------------------------------------------------------------
 
@@ -309,6 +428,18 @@ const packageOrder = object<PackageOrder>({
   codeSha256: HASH,
   assetsSha256: orNull(HASH),
 })
+
+const linkOrder = object<LinkOrder>({ kind: oneOf(['w', 'p'] as const), for: orNull(whole(1, 24 * 60)) })
+
+export function parseLinkOrder(value: unknown): LinkOrder {
+  const given = value !== null && typeof value === 'object' && !('for' in value) ? { ...value, for: null } : value
+  const order = linkOrder(given, '')
+  if (order.kind === 'p' && order.for !== null) fail('for', 'null for a link of this kind')
+  return order
+}
+
+export const parseEnter: (value: unknown) => Enter = (value) =>
+  object<Enter>({ session: text(4, /^[0-9a-z]{4}$/), secret: text(45, /^[wp]\.[A-Za-z0-9_-]{43}$/) })(value, '')
 
 const startOrder = object<StartOrder>({
   v: oneOf([1] as const),
@@ -455,10 +586,67 @@ const slotMessages: { [T in SlotMessage['t']]: Parser<Extract<SlotMessage, { t: 
     crash: orNull(text(LIMITS.crashBytes)),
   }),
   opened: object<Extract<SlotMessage, { t: 'opened' }>>({ t: oneOf(['opened'] as const) }),
+  stopped: object<Extract<SlotMessage, { t: 'stopped' }>>({
+    t: oneOf(['stopped'] as const),
+    turn: whole(1, 1_000_000_000),
+    daemonEnded: flag,
+  }),
   failed: object<Extract<SlotMessage, { t: 'failed' }>>({ t: oneOf(['failed'] as const), message: text(4000) }),
 }
 
+const between =
+  (min: number, max: number): Parser<number> =>
+  (value, path) =>
+    typeof value === 'number' && value >= min && value <= max ? value : fail(path, `a number from ${min} to ${max}`)
+
+const SPOT = between(0, 1)
+const WHEEL = between(-16, 16)
+
+const inputs: { [T in Input['t']]: Parser<Extract<Input, { t: T }>> } = {
+  touch: object<Extract<Input, { t: 'touch' }>>({
+    t: oneOf(['touch'] as const),
+    phase: oneOf(['down', 'move', 'up'] as const),
+    id: whole(0, 9),
+    x: SPOT,
+    y: SPOT,
+  }),
+  scroll: object<Extract<Input, { t: 'scroll' }>>({
+    t: oneOf(['scroll'] as const),
+    ...{ x: SPOT, y: SPOT, dx: WHEEL, dy: WHEEL },
+  }),
+  text: object<Extract<Input, { t: 'text' }>>({ t: oneOf(['text'] as const), text: text(LIMITS.typedLength) }),
+  key: object<Extract<Input, { t: 'key' }>>({ t: oneOf(['key'] as const), key: oneOf(KEYS) }),
+  setting(value, path) {
+    const { name } = value as { name?: unknown }
+    const known = Object.keys(SETTINGS) as (keyof Settings)[]
+    const chosen = known.find((entry) => entry === name) ?? fail(path === '' ? 'name' : `${path}.name`, 'a setting')
+    return object<{ t: 'setting'; name: string; value: string }>({
+      t: oneOf(['setting'] as const),
+      name: oneOf([chosen]),
+      value: oneOf<string>(SETTINGS[chosen]),
+    })(value, path) as SettingInput
+  },
+}
+
+const input: Parser<Input> = (value, path) => {
+  const kind = (value as { t?: unknown } | null)?.t
+  if (typeof kind !== 'string' || !Object.hasOwn(inputs, kind)) return fail(path, 'an input')
+  return (inputs[kind as Input['t']] as Parser<Input>)(value, path)
+}
+
+const pageMessages: { [T in PageMessage['t']]: Parser<Extract<PageMessage, { t: T }>> } = {
+  ...inputs,
+  take: object<{ t: 'take' }>({ t: oneOf(['take'] as const) }),
+  give: object<{ t: 'give' }>({ t: oneOf(['give'] as const) }),
+}
+
 const gateMessages: { [T in GateMessage['t']]: Parser<Extract<GateMessage, { t: T }>> } = {
+  input: object<Extract<GateMessage, { t: 'input' }>>({ t: oneOf(['input'] as const), input }),
+  'stop-agent': object<Extract<GateMessage, { t: 'stop-agent' }>>({
+    t: oneOf(['stop-agent'] as const),
+    turn: whole(1, 1_000_000_000),
+  }),
+  'free-agent': object<Extract<GateMessage, { t: 'free-agent' }>>({ t: oneOf(['free-agent'] as const) }),
   end: object<Extract<GateMessage, { t: 'end' }>>({ t: oneOf(['end'] as const) }),
 }
 
@@ -475,8 +663,95 @@ function message<M extends { t: string }>(parsers: Record<string, Parser<M>>, ra
   return (parsers[kind] as Parser<M>)(value, '')
 }
 
+const DATE = text(40, /^\d{4}-\d\d-\d\dT[\d:.]+Z$/)
+
+/** A session that has ended, as a host tells it. Its result goes through `simResult`, so it is left out here. */
+export const endedSession = object<Omit<Session, 'result'> & { state: 'ended'; endedAt: string }>({
+  id: text(4, /^[0-9a-z]{4}$/),
+  host: text(40),
+  kind: oneOf(['check', 'open'] as const),
+  state: oneOf(['ended'] as const),
+  slot: text(40),
+  app: object({ applicationId: text(200), name: text(100), versionName: text(100), framework: text(100) }),
+  android: orNull(text(40)),
+  update: orNull(object({ releaseId: text(36), commit: orNull(text(64)), subject: orNull(text(1000)), dirty: flag })),
+  startedBy: text(100),
+  watchers: whole(0, 1_000_000),
+  createdAt: DATE,
+  endsAt: orNull(DATE),
+  endedAt: DATE,
+  endedBy: orNull(oneOf(ENDED_BY)),
+  message: orNull(text(4000)),
+  evidenceUntil: DATE,
+})
+
+/** One line of a host's `tape.jsonl`. */
+export const tapeMark = object<Mark>({
+  n: whole(1, 1_000_000),
+  at: MOMENT,
+  kind: oneOf(['step', 'agent', 'person', 'control', 'shot'] as const),
+  text: text(1000),
+  tone: orNull(oneOf(['good', 'bad'] as const)),
+})
+
 export const parseSlotMessage = (raw: string): SlotMessage => message<SlotMessage>(slotMessages, raw)
 export const parseGateMessage = (raw: string): GateMessage => message<GateMessage>(gateMessages, raw)
+export const parsePageMessage = (raw: string): PageMessage => message<PageMessage>(pageMessages, raw)
+
+/** What a stream's decoder needs: `config` is its SPS and PPS as Annex B. */
+export interface StreamSettings {
+  width: number
+  height: number
+  config: Uint8Array
+}
+
+/** One picture of a stream, as Annex B. */
+export interface Picture {
+  /** It stands alone: a decoder can start here. */
+  key: boolean
+  /** On the clock of the sim's encoder. It begins again with each stream. */
+  ptsUs: number
+  data: Uint8Array
+}
+
+const viewOf = (bytes: Uint8Array): DataView => new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+
+/** `0x01`, width and height as u16, then the settings. */
+export function encodeSettings({ width, height, config }: StreamSettings): Uint8Array<ArrayBuffer> {
+  const out = new Uint8Array(5 + config.length)
+  out[0] = BINARY.settings
+  viewOf(out).setUint16(1, width)
+  viewOf(out).setUint16(3, height)
+  out.set(config, 5)
+  return out
+}
+
+export function decodeSettings(data: Uint8Array): StreamSettings {
+  if (data[0] !== BINARY.settings || data.length <= 5 || data.length > LIMITS.streamSettingsBytes)
+    throw new ProtocolError('the settings of a stream that are too short or too long')
+  const [width, height] = [viewOf(data).getUint16(1), viewOf(data).getUint16(3)]
+  if (width < 16 || height < 16 || width > 4096 || height > 4096)
+    throw new ProtocolError('a stream with a size no screen has')
+  return { width, height, config: data.subarray(5) }
+}
+
+/** `0x02`, one byte of flags (1: it stands alone), the time in microseconds as u64, then the picture. */
+export function encodePicture({ key, ptsUs, data }: Picture): Uint8Array<ArrayBuffer> {
+  const out = new Uint8Array(10 + data.length)
+  out.set([BINARY.picture, key ? 1 : 0])
+  viewOf(out).setBigUint64(2, BigInt(ptsUs))
+  out.set(data, 10)
+  return out
+}
+
+export function decodePicture(data: Uint8Array): Picture {
+  if (data[0] !== BINARY.picture || data.length <= 10 || data.length > LIMITS.pictureBytes)
+    throw new ProtocolError('a picture that is empty or too large')
+  const flags = data[1] as number
+  const pts = viewOf(data).getBigUint64(2)
+  if (flags > 1 || pts > BigInt(Number.MAX_SAFE_INTEGER)) throw new ProtocolError('a picture with a wrong header')
+  return { key: flags === 1, ptsUs: Number(pts), data: data.subarray(10) }
+}
 
 /** A screenshot on the slot's socket: `0x03`, the length of its name, the name, the PNG. */
 export function encodeShot(name: string, png: Uint8Array): Uint8Array<ArrayBuffer> {
@@ -490,13 +765,14 @@ export function encodeShot(name: string, png: Uint8Array): Uint8Array<ArrayBuffe
 
 const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
 
+export const isPng = (data: Uint8Array): boolean => PNG.every((byte, index) => data[index] === byte)
+
 export function decodeShot(data: Uint8Array): { name: string; png: Uint8Array } {
   const length = data[1]
   if (data[0] !== BINARY.shot || length === undefined) throw new ProtocolError('not a screenshot')
   const name = new TextDecoder().decode(data.subarray(2, 2 + length))
   if (!SHOT_NAMES.includes(name)) throw new ProtocolError('a screenshot with an unknown name')
   const png = data.subarray(2 + length)
-  if (png.length > LIMITS.shotBytes || PNG.some((byte, index) => png[index] !== byte))
-    throw new ProtocolError('a screenshot that is no PNG, or too large')
+  if (png.length > LIMITS.shotBytes || !isPng(png)) throw new ProtocolError('a screenshot that is no PNG, or too large')
   return { name, png }
 }

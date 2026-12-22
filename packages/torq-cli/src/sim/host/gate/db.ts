@@ -17,6 +17,16 @@ const MIGRATIONS: string[][] = [
       ended_by TEXT, message TEXT, result TEXT, bytes INTEGER NOT NULL
     ) STRICT`,
   ],
+  [
+    `CREATE TABLE links (
+      hash BLOB PRIMARY KEY, session TEXT NOT NULL, opens INTEGER NOT NULL, created_by INTEGER NOT NULL,
+      expires_at INTEGER NOT NULL, used_at INTEGER
+    ) STRICT`,
+    `CREATE TABLE views (
+      id TEXT PRIMARY KEY, hash BLOB NOT NULL UNIQUE, session TEXT NOT NULL, link BLOB NOT NULL, token INTEGER NOT NULL,
+      opens INTEGER NOT NULL, expires_at INTEGER NOT NULL
+    ) STRICT`,
+  ],
 ]
 
 export function openDatabase(dataDir: string): Database {
