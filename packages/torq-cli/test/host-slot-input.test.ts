@@ -385,6 +385,64 @@ describe('what waits and is not sent', () => {
     expect(told.length).toBe(1)
   })
 
+  /** 60,000 characters as the page cuts them, no two of them alike within 20,000, and Enter. */
+  const huge = Array.from({ length: 60_000 }, (_, n) => String.fromCharCode(0x4e00 + (n % 20_000))).join('')
+  const sendsHuge = ({ android, text, key }: ReturnType<typeof made>, ms: number): void => {
+    for (let at = 0; at < huge.length; at += 300) {
+      text(huge.slice(at, at + 300))
+      android.pass(ms)
+    }
+    key('enter')
+    android.pass(60_000)
+  }
+
+  test.each([0, 1, 7.5, 8, 8.8])('of a paste that is too long only the start arrives, %d ms between pieces', (ms) => {
+    const sim = made()
+    sendsHuge(sim, ms)
+    const held = sim.android.field
+    expect(held.length).toBeGreaterThan(10_000)
+    expect(held).toBe(huge.slice(0, held.length))
+    expect(held.length).toBeLessThan(huge.length)
+    expect(sim.told).toEqual(['too_much'])
+    sim.text('ok')
+    sim.key('enter')
+    sim.android.pass(10_000)
+    expect(sim.android.field).toBe(`${held}ok\n`)
+  })
+
+  test('over a link so slow that the sim keeps up, all of it arrives', () => {
+    const sim = made()
+    sendsHuge(sim, 40)
+    expect(sim.android.field).toBe(`${huge}\n`)
+    expect(sim.told).toEqual([])
+  })
+
+  test('after a paste that was too long a tap passes at once, and typing after a second however fast it is', () => {
+    const { android, text, key, touch } = made()
+    text('é')
+    for (let n = 0; n < 100; n++) text('a'.repeat(300))
+    // The last piece of it was refused now. An app that is quick is done with the rest within the second.
+    android.pasteMs = 1
+    let last = 0
+    while (android.field.length < 1000 && android.now < 20_000) {
+      text('b'.repeat(300))
+      last = android.now
+      android.pass(50)
+    }
+    android.pass(750)
+    const held = android.field
+    expect(held).toMatch(/^éa+$/)
+    touch('down')
+    touch('up')
+    key('enter')
+    for (let at = android.now; at < last + 1500; at += 50) {
+      text('c')
+      android.pass(50)
+    }
+    android.pass(5000)
+    expect(android.field).toMatch(new RegExp(`^${held}\\[tap\\]c+$`))
+  })
+
   test('nothing is sent once it is closed', () => {
     const { android, input, written, text } = made()
     text('é')

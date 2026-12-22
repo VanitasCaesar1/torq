@@ -44,6 +44,8 @@ const READ_MS = 12_000
 /** What may wait. A text that waits is joined to the one before it, so only the characters bound a long paste. */
 const QUEUE_ENTRIES = 200
 const QUEUE_CHARS = 20_000
+/** The messages of one paste do not come further apart than this, over a slow link too. */
+const QUIET_MS = 1000
 
 export interface Timers {
   now: () => number
@@ -123,8 +125,13 @@ export class SlotInput {
   private pastes = 0n
   /** When the sim has typed all it was given, keys too, by the slot's guess. */
   private typedUntil = 0
-  /** Something did not fit: nothing more is taken until the queue is empty, so no Enter follows half a text. */
+  /**
+   * Something did not fit: no text and no key is taken until the queue is empty and the rest of that paste has come, so
+   * that no piece of it and no Enter follows half a text.
+   */
   private full = false
+  /** When that began, or when a piece of a paste was last refused. */
+  private refusedAt = 0
   private closed = false
 
   /** `target` is null while no stream takes input. What comes then is dropped. */
@@ -148,8 +155,16 @@ export class SlotInput {
   apply(input: Waiting): void {
     if (this.closed) return
     if (this.target() === null) return void (input.t === 'text' && this.dropped('lost'))
-    if (this.paste === null || this.onSim(input)) return this.send(input)
-    this.wait(input)
+    if (this.full && this.queue.length === 0 && this.timers.now() - this.refusedAt >= QUIET_MS) this.full = false
+    if (this.paste !== null && !this.onSim(input)) return this.wait(input)
+    // A tap or a scroll is no piece of a paste, and who makes it sees the sim.
+    if (this.full && (input.t === 'text' || input.t === 'key')) return this.refuse(input)
+    this.send(input)
+  }
+
+  /** Typing does not put off the end of it, or a person who types on would never be heard again. */
+  private refuse(input: Waiting): void {
+    if (input.t === 'text' && input.text.length > TYPED_AT_ONCE) this.refusedAt = this.timers.now()
   }
 
   /** A finger that is on the sim already is not held back, or it would stay down. Unless some of it waits: order. */
@@ -261,10 +276,11 @@ export class SlotInput {
       const fits = input.t === 'text' ? chars + input.text.length <= QUEUE_CHARS : this.queue.length < QUEUE_ENTRIES
       if (!fits && !this.full) {
         this.full = true
+        this.refusedAt = this.timers.now()
         this.log('Too much input waits behind a paste: what came after it was not sent')
         this.dropped('too_much')
       }
-      if (this.full) return
+      if (this.full) return this.refuse(input)
     }
     if (input.t === 'text' && last?.t === 'text')
       return void this.queue.splice(-1, 1, { t: 'text', text: last.text + input.text })
@@ -285,9 +301,7 @@ export class SlotInput {
     }
     this.paste = null
     while (this.paste === null && this.queue.length > 0) this.send(this.queue.shift() as Waiting)
-    if (this.queue.length > 0) return
-    this.full = false
-    if (this.paste === null) this.preview?.rest()
+    if (this.queue.length === 0 && this.paste === null) this.preview?.rest()
   }
 
   private send(input: Waiting): void {
