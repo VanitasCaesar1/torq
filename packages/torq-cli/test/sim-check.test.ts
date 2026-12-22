@@ -1,0 +1,455 @@
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { generateKeyPair, sha256Hex } from 'torq-protocol'
+import { realCliDeps, runCli, type CliDeps } from '../src/cli'
+import type { MoveServerConfig, RunningMoveServer } from '../src/commands/move-server'
+import type { Context } from '../src/context'
+import type { SimBuildInfo } from '../src/sim/build'
+import type { SimError, SimResult } from '../src/sim/types'
+import { axml } from './fixtures/artifacts/axml'
+import { rnHermes, rnResource, zipOf } from './fixtures/artifacts/make-fixtures'
+import { fakeRnDeps, installTorqPackage, makeRnApp, RN_ID } from './rn-helpers'
+import { FakeSim, type FakeApp } from './sim-fake'
+
+const APP_ID = 'dev-example-app'
+const PACKAGE = 'dev.example.app'
+const SERVER = join(import.meta.dir, '../../torq-server')
+const PHONE = 'R58M12ABCDE'
+
+const work = realpathSync(mkdtempSync(join(tmpdir(), 'torq-sim-check-')))
+afterAll(() => rmSync(work, { recursive: true, force: true }))
+
+let startFromSource: CliDeps['simCheck']['startServer']
+let servers = 0
+beforeAll(async () => {
+  Object.assign(globalThis, { __TORQ_VERSION__: 'test', __TORQ_SCHEMA__: 0 })
+  const entry = await import('../../torq-server/src/bun')
+  startFromSource = async (_file, config: MoveServerConfig) => {
+    servers++
+    const running = (await entry.start(config as never)) as RunningMoveServer
+    return {
+      port: running.port,
+      handle: (request, address) => running.handle(request, address),
+      stop: async () => {
+        servers--
+        await running.stop()
+      },
+    }
+  }
+})
+
+// ---- A project, a sim build and a sim -----------------------------------------------------------------------------
+
+interface Project {
+  root: string
+  buildDir: string
+  info: SimBuildInfo
+}
+
+async function apkOf(sim: boolean): Promise<Uint8Array> {
+  const metaData: Record<string, string> = {
+    'dev.torq.APP_ID': APP_ID,
+    'dev.torq.SERVER': sim ? 'http://127.0.0.1:47187' : 'https://torq.example.com',
+    'dev.torq.CHANNEL': sim ? 'torq-sim' : 'production',
+    'dev.torq.PUBLIC_KEYS': 'k:AA==',
+    ...(sim ? { 'dev.torq.SIM': 'true' } : {}),
+  }
+  return zipOf([
+    {
+      name: 'AndroidManifest.xml',
+      data: axml({ package: PACKAGE, versionName: '2.4.0', versionCode: '45', metaData }),
+    },
+    { name: 'assets/torq-binary.json', data: await rnResource('android', { frameworkId: RN_ID }) },
+    { name: 'assets/index.android.bundle', data: rnHermes() },
+  ])
+}
+
+let counter = 0
+async function project(changes: Partial<SimBuildInfo> = {}): Promise<Project> {
+  const root = await makeRnApp({
+    appId: APP_ID,
+    channel: 'production',
+    server: 'https://torq.example.com',
+    workerName: 'torq',
+    signedAnswers: true,
+  })
+  await installTorqPackage(root)
+  const buildDir = join(work, `build-${counter++}`)
+  mkdirSync(buildDir, { recursive: true })
+  const apk = await apkOf(true)
+  writeFileSync(join(buildDir, 'app.apk'), apk)
+  const pair = await generateKeyPair()
+  const info: SimBuildInfo = {
+    v: 1,
+    appId: APP_ID,
+    applicationId: PACKAGE,
+    framework: 'react-native',
+    frameworkId: RN_ID,
+    abi: 'x86_64',
+    apkSha256: await sha256Hex(new Uint8Array(apk)),
+    commit: null,
+    dirty: false,
+    codeSha256: 'd'.repeat(64),
+    versionName: '2.4.0',
+    versionCode: 45,
+    publicKey: `${pair.keyId}:${pair.publicSpkiBase64}`,
+    privateKey: pair.privatePem,
+    madeAt: '2026-12-22T00:00:00.000Z',
+    torqVersion: 'test',
+    ...changes,
+  }
+  writeFileSync(join(buildDir, 'sim.json'), JSON.stringify(info))
+  return { root, buildDir, info }
+}
+
+const sim = (app: Partial<FakeApp> = {}, change: (sim: FakeSim) => void = () => undefined): FakeSim => {
+  const made = new FakeSim(PHONE, {
+    applicationId: PACKAGE,
+    appId: APP_ID,
+    frameworkId: RN_ID,
+    framework: 'react-native',
+    update: 'ok',
+    ...app,
+  })
+  change(made)
+  return made
+}
+
+interface Ran {
+  code: number
+  out: string
+  err: string
+  result: SimResult
+}
+
+async function check(p: Project, on: FakeSim, argv: string[] = []): Promise<Ran> {
+  const out: string[] = []
+  const err: string[] = []
+  const ctx: Context = {
+    cwd: p.root,
+    env: { TORQ_EXPERIMENTAL_SIM: '1', PATH: '/usr/bin', HOME: work },
+    out: (line) => out.push(line),
+    err: (line) => err.push(line),
+    // The developer's own server is never asked.
+    fetch: (() => Promise.reject(new Error('no request expected'))) as unknown as typeof fetch,
+    readStdin: () => Promise.reject(new Error('no stdin')),
+    readSecret: () => Promise.reject(new Error('no prompt')),
+  }
+  const code = await runCli(
+    ['sim', 'check', '--serial', PHONE, '--build', p.buildDir, '--out', join(p.root, 'evidence'), '--json', ...argv],
+    ctx,
+    {
+      ...realCliDeps,
+      rnBuild: fakeRnDeps({
+        bundle: async (command) => {
+          mkdirSync(join(command.tmp, 'assets/drawable-mdpi'), { recursive: true })
+          writeFileSync(join(command.tmp, 'assets/drawable-mdpi/logo.png'), 'a picture')
+          return { code: 'globalThis.__torqClient = {}\n', map: '{}', assetsDir: join(command.tmp, 'assets') }
+        },
+      }).deps,
+      simCheck: {
+        adb: () => on.adb,
+        files: () => ({ bunFile: 'unused', migrationsDir: join(SERVER, 'migrations'), assetsDir: SERVER }),
+        startServer: startFromSource,
+        clock: on.clock,
+      },
+    },
+  )
+  expect(servers).toBe(0)
+  return { code, out: out.join('\n'), err: err.join('\n'), result: JSON.parse(out.join('\n') || 'null') as SimResult }
+}
+
+/** Nothing of the check is left on a sim that Torq did not start. */
+function expectClean(on: FakeSim): void {
+  expect(on.installed).toBeNull()
+  expect(on.reversed.size).toBe(0)
+  expect(on.settings.stayAwake).toBe('0')
+}
+
+// ---- Results ------------------------------------------------------------------------------------------------------
+
+describe('the result of an update', () => {
+  const cases: [string, Partial<FakeApp>, string, string | null, number, number][] = [
+    ['a good update', {}, 'healthy', null, 0, 1],
+    ['a good update on an SDK before 0.6.0', { oldSdk: true }, 'healthy', null, 0, 1],
+    ['a good update in an app that waits for it', { waitOnLaunch: true }, 'healthy', null, 0, 1],
+    ['a good update that downloads slowly', { downloadMs: 14_000 }, 'healthy', null, 0, 1],
+    ['a JavaScript error', { update: 'throws' }, 'rolled_back', 'js_error', 2, 1],
+    ['a native crash', { update: 'crashes' }, 'rolled_back', 'not_marked', 2, 2],
+    ['a native crash in one run of two', { update: 'crashes', updateAgain: 'ok' }, 'inconclusive', 'unstable', 3, 2],
+    ['a crash of the framework, seen once', { update: 'throws_native', updateAgain: 'ok' }, 'inconclusive', 'unstable', 3, 2], // prettier-ignore
+    ['a native error in both runs', { update: 'throws_native' }, 'rolled_back', 'js_error', 2, 2],
+    ['a native crash that Torq names two ways', { update: 'crashes', updateAgain: 'throws_native' }, 'rolled_back', 'js_error', 2, 2], // prettier-ignore
+    ['an update that hangs', { update: 'hangs' }, 'rolled_back', 'not_marked', 2, 2],
+    ['a hang in one run of two', { update: 'hangs', updateAgain: 'ok' }, 'inconclusive', 'unstable', 3, 2],
+    ['a process that is killed twice', { update: 'killed' }, 'rolled_back', 'not_marked', 2, 2],
+    ['a process that Android killed once', { update: 'killed', updateAgain: 'ok' }, 'inconclusive', 'unstable', 3, 2],
+    ['native code the build lacks', { update: 'refuses' }, 'refused', 'incompatible', 2, 1],
+    ['a reason Torq does not know', { update: 'unknown_reason' }, 'inconclusive', 'device_refused', 3, 1],
+    ['a broken transfer, then a good one', { update: 'hash', updateAgain: 'ok' }, 'healthy', null, 0, 2],
+    ["an app where Torq's hook missed", { update: 'hook_miss' }, 'inconclusive', 'hook_miss', 3, 1],
+    ["an app where Torq's hook did not run", { update: 'hook_not_run' }, 'inconclusive', 'hook_not_run', 3, 1],
+    ['an app that never downloads', { update: 'silent' }, 'inconclusive', 'not_staged', 3, 2],
+    ['an app that dies by itself', { embedded: 'dies' }, 'broken_before_update', null, 4, 2],
+    ['an app that dies once before it was updated', { embedded: 'dies_once' }, 'healthy', null, 0, 2],
+    ['an app that dies once as built, with an update that crashes', { embedded: 'dies_once', update: 'crashes' }, 'rolled_back', 'not_marked', 2, 3], // prettier-ignore
+    ['an app that never asks', { embedded: 'silent' }, 'inconclusive', 'no_contact', 3, 1],
+    // What a React Native app built like this reports, such as a rejected promise, fails nothing.
+    ['an update that throws, in an app that reports errors', { embedded: 'js_error', update: 'throws' }, 'rolled_back', 'js_error', 2, 1], // prettier-ignore
+    ['an update that repairs an error', { embedded: 'js_error' }, 'healthy', null, 0, 1],
+    ['a slow machine', { startMs: 11_000 }, 'inconclusive', 'slow_machine', 3, 1],
+    ['a machine that is only just fast enough', { startMs: 9_500 }, 'healthy', null, 0, 1],
+  ]
+  for (const [name, app, result, reason, code, attempts] of cases) {
+    test(`${name}: ${reason ?? result}`, async () => {
+      const on = sim(app)
+      const ran = await check(await project(), on)
+      expect({ result: ran.result.result, reason: ran.result.reason, code: ran.code }).toEqual({
+        result,
+        reason,
+        code,
+      } as never)
+      expect(ran.result.exitCode).toBe(code as SimResult['exitCode'])
+      expect(ran.result.attempts).toHaveLength(attempts)
+      expect(ran.result.explanation).toMatch(/^[A-Z].*\.( \(.*\))?$/)
+      expectClean(on)
+      // Closing an update inside its health window would make a good one look dead. Only one that hangs is closed there.
+      if (app.update !== 'hangs') expect(on.closedInWindow).toBe(0)
+    })
+  }
+
+  test('NitroUI goes on after an error of its first screen, so an update with the same one is not blamed', async () => {
+    const p = await project({ framework: 'nitro-ui' })
+    const both = { embedded: 'js_error', update: 'throws' } as const
+    expect((await check(p, sim(both))).result).toMatchObject({ result: 'broken_before_update', reason: 'js_error' })
+    // A warning about how push is set up goes out as an error too.
+    const warned = await check(p, sim({ ...both, embeddedReason: 'push_conflict' }))
+    expect(warned.result).toMatchObject({ result: 'rolled_back', reason: 'js_error' })
+  })
+
+  test('says what happened: the signal, who ended the app, the hang', async () => {
+    const p = await project()
+    // A place in the compiled code says nothing in a sentence, so it is a step.
+    const threw = (await check(p, sim({ update: 'throws' }))).result
+    expect(threw.explanation).toBe('The update threw an error, and Torq went back to the code before it.')
+    expect(threw.steps.map((step) => step.detail)).toContain('App.js:12:3')
+    expect((await check(p, sim({ update: 'crashes' }))).result.explanation).toContain('(signal 6 (SIGABRT))')
+    expect((await check(p, sim({ update: 'killed' }))).result.explanation).toContain("(Android's reason: LOW_MEMORY)")
+    // The newest record is then the check's own closing of the app, which is not why it ended.
+    const unknown = await check(p, sim({ update: 'killed', exitRecords: false }))
+    expect(unknown.result.explanation).not.toContain('reason')
+    const hung = await check(p, sim({ update: 'hangs' }))
+    expect(hung.result.explanation).toContain('(the app hung)')
+    expect(hung.result.files).toEqual(['shots/baseline.png', 'shots/hung.png', 'shots/rolled-back.png', 'result.json'])
+  })
+})
+
+describe('the sim', () => {
+  test('something over the app, and the screen off', async () => {
+    const covered = sim({}, (on) => (on.covered = 'com.android.settings/.Settings'))
+    const ran = await check(await project(), covered)
+    expect(ran.result).toMatchObject({ result: 'inconclusive', reason: 'not_in_front', exitCode: 3 })
+    expect(ran.result.explanation).toContain('com.android.settings/.Settings')
+    expect(ran.result.files).toContain('shots/not-in-front.png')
+    const dark = await check(
+      await project(),
+      sim({}, (on) => (on.awake = false)),
+    )
+    expect(dark.result.reason).toBe('not_in_front')
+  })
+
+  test('a locked phone gets no install', async () => {
+    const on = sim({}, (made) => (made.locked = true))
+    const ran = await check(await project(), on)
+    expect(ran.result).toMatchObject({ result: 'inconclusive', reason: 'phone_locked' })
+    expect(on.installs).toBe(0)
+    expectClean(on)
+  })
+
+  test('a phone without a code is given a moment to unlock', async () => {
+    const on = sim({}, (made) => Object.assign(made, { locked: true, unlocksAfter: 1_200 }))
+    expect((await check(await project(), on)).result.result).toBe('healthy')
+  })
+
+  test('a phone that refuses the uninstall gets its settings back all the same', async () => {
+    const on = sim({}, (made) => (made.uninstallFails = true))
+    await check(await project(), on)
+    expect(on.settings.stayAwake).toBe('0')
+  })
+
+  test('two checks do not share a sim, and a killed one does not keep it', async () => {
+    const dir = join(work, '.torq/sim/borrowed')
+    const lock = join(dir, `${PHONE}.lock`)
+    mkdirSync(dir, { recursive: true })
+    // Another process that lives: the one that runs this one.
+    writeFileSync(lock, String(process.ppid))
+    const p = await project()
+    const on = sim()
+    const refused = await check(p, on)
+    expect((refused.result as unknown as SimError).error.message).toContain(`(process ${process.ppid}) is using`)
+    expect(on.installs).toBe(0)
+    writeFileSync(lock, '999999999')
+    expect((await check(p, on)).code).toBe(0)
+    expect(existsSync(lock)).toBe(false)
+  })
+
+  test('an install Android refuses is tried twice', async () => {
+    const on = sim({}, (made) => (made.installError = 'INSTALL_FAILED_INSUFFICIENT_STORAGE'))
+    const ran = await check(await project(), on)
+    expect(ran.result).toMatchObject({ result: 'inconclusive', reason: 'install_failed' })
+    expect(ran.result.attempts).toHaveLength(2)
+    expect(ran.result.explanation).toContain('INSTALL_FAILED_INSUFFICIENT_STORAGE')
+  })
+
+  test('a sim that goes away in the middle ends the check', async () => {
+    const on = sim({}, (made) => (made.diesAfter = 25))
+    const ran = await check(await project(), on)
+    expect(ran.result).toMatchObject({ result: 'inconclusive', reason: 'sim_died', exitCode: 3 })
+  })
+
+  test('an app that is not a sim build is not replaced unless asked', async () => {
+    const p = await project()
+    const apk = join(work, 'store.apk')
+    writeFileSync(apk, await apkOf(false))
+    const own = { apk, staged: null, ran: null, failed: [], events: [] }
+    const on = sim({}, (made) => (made.installed = own))
+    const refused = await check(p, on)
+    expect(refused.code).toBe(1)
+    expect((refused.result as unknown as SimError).error.message).toContain('Pass --replace-app')
+    expect(on.installed).toBe(own)
+    expect(on.settings.stayAwake).toBe('0')
+    expect((await check(p, on, ['--replace-app'])).code).toBe(0)
+  })
+
+  test('a leftover sim build is replaced without asking', async () => {
+    const p = await project()
+    const on = sim(
+      {},
+      (made) =>
+        (made.installed = { apk: join(p.buildDir, 'app.apk'), staged: null, ran: null, failed: [], events: [] }),
+    )
+    expect((await check(p, on)).code).toBe(0)
+  })
+
+  test("a killed run's setting is put back by the next one", async () => {
+    const p = await project()
+    // For every project on this machine, since the sim is not the project's.
+    const dir = join(work, '.torq/sim/borrowed')
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, `${PHONE}.json`), JSON.stringify({ v: 1, applicationId: PACKAGE, stayAwake: null }))
+    const on = sim({}, (made) => (made.settings.stayAwake = '15'))
+    expect((await check(p, on)).code).toBe(0)
+    expect(on.settings.stayAwake).toBeNull()
+    expect(readdirSync(dir)).toEqual([])
+  })
+})
+
+describe('the command', () => {
+  test("a folder with a person's own files of the same names is refused, and nothing in it is touched", async () => {
+    const p = await project()
+    const mine = join(p.root, 'mine')
+    mkdirSync(join(mine, 'shots'), { recursive: true })
+    writeFileSync(join(mine, 'shots/holiday.png'), 'mine')
+    const on = sim()
+    const ran = await check(p, on, ['--out', mine])
+    expect((ran.result as unknown as SimError).error.message).toContain('holds shots, which no check wrote')
+    expect(readdirSync(join(mine, 'shots'))).toEqual(['holiday.png'])
+    expect(on.installs).toBe(0)
+  })
+
+  test('a check that ends in an error leaves a result that allows nothing, and a folder to use again', async () => {
+    const p = await project()
+    const other = sim({}, (made) => (made.app.applicationId = 'dev.example.other'))
+    expect((await check(p, other)).code).toBe(1)
+    const left = JSON.parse(readFileSync(join(p.root, 'evidence/result.json'), 'utf8')) as SimError
+    expect(left).toEqual({ v: 1, error: { message: 'the check did not finish' } })
+    expect((await check(p, sim())).code).toBe(0)
+  })
+
+  test('a build of other native code needs a store build, and the sim is left alone', async () => {
+    const p = await project({ frameworkId: 'e'.repeat(64) })
+    const on = sim()
+    const ran = await check(p, on)
+    expect(ran.code).toBe(10)
+    expect(ran.result).toMatchObject({ result: 'needs_store_build', nativeCode: 'changed', sim: null, attempts: [] })
+    expect(on.calls).toHaveLength(1)
+  })
+
+  test('writes result.json, equal to what it prints, and never the private key', async () => {
+    const p = await project()
+    const ran = await check(p, sim())
+    const dir = join(p.root, 'evidence')
+    const written = readFileSync(join(dir, 'result.json'), 'utf8')
+    expect(JSON.parse(written)).toEqual(ran.result)
+    expect(ran.result.files).toEqual(['shots/baseline.png', 'shots/after-update.png', 'result.json'])
+    for (const file of ran.result.files) expect(existsSync(join(dir, file))).toBe(true)
+    expect(ran.result).toMatchObject({
+      v: 1,
+      appId: APP_ID,
+      nativeCode: 'same',
+      sim: { kind: 'emulator', api: 35, abi: 'x86_64' },
+      build: { versionName: '2.4.0', versionCode: 45 },
+      extras: [],
+      then: null,
+      session: null,
+    })
+    expect(ran.result.update.assetsSha256).toMatch(/^[0-9a-f]{64}$/)
+    expect(ran.result.timings.firstContactMs).toBeGreaterThan(1_000)
+    expect(ran.result.timings.healthyMs).toBeGreaterThan(5_000)
+    const secret = p.info.privateKey.split('\n')[1] as string
+    for (const text of [ran.out, ran.err, written]) expect(text).not.toContain(secret)
+  })
+
+  test('while the app decides, the sim is only asked what runs and what is in front', async () => {
+    const on = sim()
+    await check(await project(), on)
+    const start = on.calls.findIndex((call) => call.includes('am force-stop'))
+    const during = on.calls.slice(
+      start,
+      on.calls.findIndex((call) => call.startsWith('logcat')),
+    )
+    expect([...new Set(during.map((call) => call.split(' ').slice(0, 3).join(' ')))].sort()).toEqual([
+      'shell am force-stop',
+      'shell am start',
+      'shell dumpsys activity',
+      `shell pidof ${PACKAGE}`,
+    ])
+  })
+
+  test('usage errors name what to do, as JSON too', async () => {
+    const p = await project()
+    const message = async (on: FakeSim, argv: string[]) => {
+      const ran = await check(p, on, argv)
+      expect(ran.code).toBe(1)
+      return (ran.result as unknown as SimError).error.message
+    }
+    expect(await message(sim(), ['--serial', 'other'])).toContain(`It lists ${PHONE}`)
+    expect(
+      await message(
+        sim({}, (on) => (on.abi = 'arm64-v8a')),
+        [],
+      ),
+    ).toContain('torq sim build --abi arm64-v8a')
+    expect(
+      await message(
+        sim({}, (on) => (on.abi = 'armeabi-v7a')),
+        [],
+      ),
+    ).toContain('armeabi-v7a')
+    expect(await message(sim(), ['--build', join(work, 'none')])).toContain('does not exist')
+    expect(await message(sim(), ['--no-assets'])).toContain('NitroUI')
+    writeFileSync(join(p.buildDir, 'app.apk'), 'changed')
+    expect(await message(sim(), [])).toContain('app.apk is not the one it names')
+  })
+})

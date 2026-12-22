@@ -6,11 +6,14 @@ const MIN_LENGTH = 6
 const MASK = '***'
 const PEM_BLOCK = /-----BEGIN [^-\n]+-----[\s\S]*?-----END [^-\n]+-----/g
 const PEM_MARKER = /-----(?:BEGIN|END) [^-\n]*PRIVATE KEY-----/g
+/** Torq's own tokens, and any bearer token: an app's log can hold one that nobody told Torq about. */
+const TORQ_TOKEN = /\btorq_(?:pat|svc)_[A-Za-z0-9_-]{6,}/g
+const BEARER = /\b(Bearer\s+)[A-Za-z0-9._~+/-]{8,}=*/gi
 
 export interface Masker {
   /** Remembers a secret value. A multi-line value is remembered line by line too, and so is its JSON-escaped form. */
   add(value: string): void
-  /** The text with every remembered value and every PEM block replaced by `***`. */
+  /** The text with every remembered value, PEM block, bearer token and Torq token replaced by `***`. */
   mask(text: string): string
 }
 
@@ -46,7 +49,24 @@ export function createMasker(env: Record<string, string | undefined>, announce: 
     mask(text) {
       let result = text
       for (const value of ordered) result = result.replaceAll(value, MASK)
-      return result.replace(PEM_BLOCK, MASK).replace(PEM_MARKER, MASK)
+      return result
+        .replace(PEM_BLOCK, MASK)
+        .replace(PEM_MARKER, MASK)
+        .replace(TORQ_TOKEN, MASK)
+        .replace(BEARER, `$1${MASK}`)
     },
   }
+}
+
+/** The value with secrets masked in every text of it. */
+export function maskAll<T>(value: T, secrets: string[]): T {
+  const masker = createMasker({}, () => undefined)
+  for (const secret of secrets) masker.add(secret)
+  const walk = (item: unknown): unknown => {
+    if (typeof item === 'string') return masker.mask(item)
+    if (Array.isArray(item)) return item.map(walk)
+    if (typeof item !== 'object' || item === null) return item
+    return Object.fromEntries(Object.entries(item).map(([key, inner]) => [key, walk(inner)]))
+  }
+  return walk(value) as T
 }

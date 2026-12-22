@@ -329,12 +329,12 @@ const TEXT_FIELDS = [
 ] as const
 
 /**
- * The sim build in `dir`: null when there is none, and `broken` when it cannot be used as the build of `frameworkId`
- * and `abi`.
+ * The sim build in `dir`: null when there is none, and `broken` when it cannot be used, or not as the build of
+ * `expected`.
  */
 export async function readSimBuild(
   dir: string,
-  expected: { frameworkId: string; abi: SimAbi },
+  expected?: { frameworkId: string; abi: SimAbi },
 ): Promise<SimBuild | { broken: string } | null> {
   if (!existsSync(dir)) return null
   let info: SimBuildInfo
@@ -347,8 +347,9 @@ export async function readSimBuild(
   const missing = TEXT_FIELDS.find((field) => typeof info[field] !== 'string' || info[field] === '')
   if (missing !== undefined || typeof info.versionCode !== 'number')
     return { broken: `sim.json has no ${missing ?? 'versionCode'}` }
-  if (info.frameworkId !== expected.frameworkId) return { broken: 'it is for other native code' }
-  if (info.abi !== expected.abi) return { broken: `it is for ${info.abi}` }
+  if (expected !== undefined && info.frameworkId !== expected.frameworkId)
+    return { broken: 'it is for other native code' }
+  if (expected !== undefined && info.abi !== expected.abi) return { broken: `it is for ${info.abi}` }
   const apk = join(dir, 'app.apk')
   const bytes = await readFile(apk).catch(() => null)
   if (bytes === null) return { broken: 'app.apk is missing' }

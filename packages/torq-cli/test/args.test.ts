@@ -24,14 +24,18 @@ describe('the hidden sim group', () => {
     expect(topLevelHelp()).not.toMatch(/\bsim\b/)
   })
 
-  test('with the switch it parses, and only `build` exists', () => {
+  test('with the switch it parses', () => {
     const on = { experimental: true }
     expect(parseCommand(['sim', 'build', '--abi', 'arm64-v8a', '--out', 'x', '--key-only'], on)).toMatchObject({
       command: 'sim',
       subcommand: 'build',
       values: { abi: 'arm64-v8a', out: 'x', 'key-only': true },
     })
-    expect(() => parseCommand(['sim', 'check'], on)).toThrow(/unknown subcommand "check"/)
+    expect(parseCommand(['sim', 'check', '--serial', 'emulator-5554', '--json'], on)).toMatchObject({
+      subcommand: 'check',
+      values: { serial: 'emulator-5554', json: true },
+    })
+    expect(() => parseCommand(['sim', 'dance'], on)).toThrow(/unknown subcommand "dance"/)
     expect(() => parseCommand(['sim', 'build', '--serial', 'x'], on)).toThrow(/Usage: torq sim build/)
     expect(commandHelp('sim', 'build')).toContain('--key-only')
   })

@@ -10,6 +10,7 @@ What changed in each version of `torq-cli`, `nitro-ui-torq` and `react-native-to
 
 - CLI: the bundle builders return a hash of the app's code without the release id line and take a `prelude`, and `publish`'s manifest signing and asset upload can be called from another command (docs/designs/simulators.md)
 - CLI: `torq sim build` makes an Android build that trusts only a key made for it and asks only `127.0.0.1` for updates, and `binaries register`, `submit` and `build` refuse such a build. The command answers only with `TORQ_EXPERIMENTAL_SIM=1` (docs/designs/simulators.md)
+- CLI: `torq sim check --serial <id>` tries this checkout's update on an emulator or a phone, against a Torq server on the same machine, and says whether it is healthy. It answers only with `TORQ_EXPERIMENTAL_SIM=1` (docs/designs/simulators.md)
 
 ## 0.6.2 - 2026-12-21
 

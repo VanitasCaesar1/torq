@@ -1,0 +1,21 @@
+ACTIVITY MANAGER PROCESS EXIT INFO (dumpsys activity exit-info)
+Last Timestamp of Persistence Into Persistent Storage: 2026-12-21 23:20:45.694
+  package: com.helloworld
+    Historical Process Exit for uid=10157
+        ApplicationExitInfo #0:
+          timestamp=2026-12-21 23:21:27.309 pid=5485 realUid=10157 packageUid=10157 definingUid=10157 user=0
+          process=com.helloworld reason=5 (APP CRASH(NATIVE)) subreason=0 (UNKNOWN) status=6
+          importance=100 pss=0.00 rss=0.00 description=crash state=empty trace=null
+        ApplicationExitInfo #1:
+          timestamp=2026-12-21 23:21:26.019 pid=5360 realUid=10157 packageUid=10157 definingUid=10157 user=0
+          process=com.helloworld reason=10 (USER REQUESTED) subreason=21 (FORCE STOP) status=0
+          importance=100 pss=0.00 rss=0.00 description=stop com.helloworld due to from pid 5474 state=empty trace=null
+        ApplicationExitInfo #2:
+          timestamp=2026-12-21 23:20:58.891 pid=5284 realUid=10157 packageUid=10157 definingUid=10157 user=0
+          process=com.helloworld reason=4 (APP CRASH(EXCEPTION)) subreason=0 (UNKNOWN) status=0
+          importance=100 pss=0.00 rss=0.00 description=crash state=empty trace=null
+        ApplicationExitInfo #3:
+          timestamp=2026-12-21 23:20:58.099 pid=5220 realUid=10157 packageUid=10157 definingUid=10157 user=0
+          process=com.helloworld reason=10 (USER REQUESTED) subreason=21 (FORCE STOP) status=0
+          importance=100 pss=0.00 rss=0.00 description=stop com.helloworld due to from pid 5274 state=empty trace=null
+

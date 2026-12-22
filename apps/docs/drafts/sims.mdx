@@ -1,9 +1,49 @@
 ---
 title: Simulators
-description: "Make a build of your app that only your own machine can update, to test updates on an emulator."
+description: "Try an update on a real build of your app, on an emulator or a phone, before any user gets it."
 ---
 
 {/* Draft. `torq sim` is not released: it answers only with `TORQ_EXPERIMENTAL_SIM=1`. */}
+
+## Check an update
+
+`torq sim check` runs the update your checkout would publish on a real build of the app, and says whether it is healthy. It publishes nothing: your Torq server is not asked, and your signing keys are not read.
+
+```sh
+TORQ_EXPERIMENTAL_SIM=1 torq sim check --serial emulator-5554
+```
+
+It builds the update as `torq publish` does, installs a [sim build](#the-sim-build) on the emulator or phone, starts a Torq server on your own machine, and publishes the update there. Then it opens the app, up to four times, until the app says what became of the update. A check of a good update takes about a minute after the builds.
+
+### Results
+
+| Result | What it means | Exit code |
+| --- | --- | --- |
+| `healthy` | The update ran and passed its [health window](/docs/how-it-works). | 0 |
+| `rolled_back` | The update ran, failed, and Torq went back to the code before it. After a crash, a hang or an error while the app loads, Torq runs it a second time and says this only when it fails again. | 2 |
+| `refused` | This build can't run the update, for example because it lacks native code the update needs. | 2 |
+| `inconclusive` | The check could not decide. The reason says why: a locked phone, a window over the app, a machine that is too slow, an update that fails in one run and not in the next. | 3 |
+| `broken_before_update` | The app as built does not work, so the update can't be judged. Torq tries twice before it says so. | 4 |
+| `needs_store_build` | Only with `--build`: the native code of your checkout differs from that build. Users need a store build. | 10 |
+
+An error, such as a wrong option, exits 1. In a script, only 0 means go on.
+
+A healthy result says that the update starts and passes its health window. It does not say that every screen works, or that your server and keys are set up right. Without `--build` it also does not say whether your users need a new store build first; `torq publish --check` does.
+
+### Options
+
+| Option | What it does |
+| --- | --- |
+| `--serial <id>` | The emulator or phone, as `adb devices` lists it. |
+| `--build <dir>` | A sim build you made earlier. The best one is from the commit your users have, because its built-in code is older than the update, as on their phones. Without it, Torq uses the one for your native code or makes it. |
+| `--out <dir>` | Where the result and the screenshots go. The default is `.torq/sim/runs/<id>/`. A folder that an earlier check filled is emptied first; one with files of your own that have the same names is refused. |
+| `--replace-app` | Goes on when the app is installed on that phone and is not a sim build. Its data there is deleted. |
+| `--no-assets` | As for `torq publish`, for NitroUI. |
+| `--json` | Prints the result as JSON on standard output. |
+
+### On a phone
+
+Turn on USB debugging, unlock the phone and pass its serial. The app gets every permission it asks for, and the screen stays on during the check. When the check ends, Torq removes the sim build and puts the setting back. If you stop a check yourself, the next check on that phone does it. Only one check at a time can use a phone or a running emulator.
 
 ## The sim build
 

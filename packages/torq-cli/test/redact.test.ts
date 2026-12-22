@@ -74,3 +74,10 @@ describe('createMasker', () => {
     }
   })
 })
+
+test("masks bearer tokens and Torq's own tokens that nobody added", () => {
+  const { mask } = createMasker({}, () => undefined)
+  expect(mask('Authorization: Bearer eyJhbGciOi.J9_x-1==, next')).toBe('Authorization: Bearer ***, next')
+  expect(mask('use torq_pat_abc123DEF and torq_svc_zz-99_aa.')).toBe('use *** and ***.')
+  expect(mask('the bearer of news, torq_pat_ and torq publish')).toBe('the bearer of news, torq_pat_ and torq publish')
+})
