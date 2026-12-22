@@ -5,6 +5,8 @@ import android.app.Application
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.Process
 import android.util.Log
 import com.margelo.nitro.torq.TorqBinary
@@ -243,7 +245,11 @@ object Torq {
     object : TorqProcessActions {
       override fun activityResumed() = TorqLaunchGate.hasResumedActivity
 
-      override fun restart() = TorqRestartActivity.start(context)
+      override fun restart() = TorqRestartActivity.start(context, TorqLaunchGate.resumedActivity)
+
+      override fun killLater() {
+        Handler(Looper.getMainLooper()).postDelayed(::kill, 10_000)
+      }
 
       override fun kill() {
         Process.killProcess(Process.myPid())

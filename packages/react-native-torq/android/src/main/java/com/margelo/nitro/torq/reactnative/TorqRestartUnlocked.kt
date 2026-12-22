@@ -25,7 +25,7 @@ import com.margelo.nitro.torq.reactnative.TorqRestartSteps.Step
  *
  * The pattern is hot-updater's `HotUpdaterRestartActivity` (MIT) and Jake Wharton's ProcessPhoenix (Apache-2.0).
  */
-class TorqRestartNew : Activity() {
+class TorqRestartUnlocked : Activity() {
   private val handler = Handler(Looper.getMainLooper())
   private val steps = TorqRestartSteps(SystemClock.uptimeMillis())
   private val manager by lazy { getSystemService(ACTIVITY_SERVICE) as ActivityManager }
@@ -35,17 +35,21 @@ class TorqRestartNew : Activity() {
   private var stopped = false
 
   override fun onCreate(savedInstanceState: Bundle?) {
-    // The app's background, so the page looks like the start of the app.
+    super.onCreate(savedInstanceState)
+    // The app's background, so the page looks like the start of the app. Not before `super.onCreate`: Android 8.0 ends an
+    // activity there that has an orientation (the manifest) and a translucent theme, which an app's own may be.
     if (applicationInfo.theme != 0) setTheme(applicationInfo.theme)
     requestWindowFeature(Window.FEATURE_NO_TITLE)
-    super.onCreate(savedInstanceState)
     alive += 1
-    // Android made this activity again after it had started the app: a second restart would end a healthy app.
-    if (savedInstanceState?.getBoolean(STATE_LAUNCHED) == true) return leave()
     pid = intent.getIntExtra(EXTRA_PID, -1)
-    if (ownTask) removeTask(intent.getIntExtra(EXTRA_TASK, -1))
-    // Never kill this process's own pid, or a pid that was not passed.
-    if (pid > 0 && pid != Process.myPid()) Process.killProcess(pid)
+    if (savedInstanceState?.getBoolean(STATE_LAUNCHED) == true) {
+      // Android made this activity again after it had started the app: a second restart would end a healthy app.
+      leave()
+    } else {
+      if (ownTask) removeTask(intent.getIntExtra(EXTRA_TASK, -1))
+      // Never kill this process's own pid, or a pid that was not passed.
+      if (pid > 0 && pid != Process.myPid()) Process.killProcess(pid)
+    }
     poll()
   }
 
@@ -79,17 +83,23 @@ class TorqRestartNew : Activity() {
     super.onDestroy()
     handler.removeCallbacksAndMessages(null)
     alive -= 1
-    // This process has nothing left to do, unless another restart has begun in it.
-    Handler(Looper.getMainLooper()).postDelayed({ if (alive == 0) Runtime.getRuntime().exit(0) }, EXIT_MS)
+    // This process has nothing left to do, unless another restart has begun in it. Android may freeze it before then,
+    // and thaws it for the next restart: by then the exit is late, and would end the process that restart needs.
+    val due = SystemClock.uptimeMillis() + EXIT_MS
+    Handler(Looper.getMainLooper()).postDelayed(
+      { if (alive == 0 && SystemClock.uptimeMillis() - due < LATE_MS) Runtime.getRuntime().exit(0) },
+      EXIT_MS,
+    )
   }
 
   private fun poll() {
+    if (isFinishing) return
     when (steps.next(SystemClock.uptimeMillis(), processGone(), resumed, stopped)) {
       Step.LAUNCH -> launch()
-      Step.LEAVE -> return leave()
+      Step.LEAVE -> leave()
       Step.WAIT -> {}
     }
-    if (!isFinishing) handler.postDelayed(::poll, TorqRestartSteps.POLL_MS)
+    if (!isFinishing) handler.postDelayed(::poll, steps.pollMs)
   }
 
   @Suppress("DEPRECATION")
@@ -102,8 +112,14 @@ class TorqRestartNew : Activity() {
     }
   }
 
-  /** In a locked task the app and this activity share one, which stays. */
-  private fun leave() = if (ownTask) finishAndRemoveTask() else finish()
+  /**
+   * In a locked task the app and this activity share one, which stays. Android refuses to close the last activity of the
+   * first locked task: then this page stays, and starts the app whenever the user would see the page.
+   */
+  private fun leave() {
+    if (ownTask) finishAndRemoveTask() else finish()
+    if (!isFinishing) steps.keptOpen()
+  }
 
   private fun processGone(): Boolean? = manager.runningAppProcesses?.none { it.pid == pid }
 
@@ -133,6 +149,7 @@ class TorqRestartNew : Activity() {
      * Android drops an activity whose process dies as it opens.
      */
     private const val EXIT_MS = 15_000L
+    private const val LATE_MS = 1_000L
 
     /** The restart activities of this process. Used on the main thread only. */
     private var alive = 0
@@ -157,7 +174,7 @@ class TorqRestartNew : Activity() {
         Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION
       )
       val restart =
-        Intent(context, TorqRestartNew::class.java)
+        Intent(context, TorqRestartUnlocked::class.java)
           // Two pages would slide in otherwise, this one and the app.
           .addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION)
           .putExtra(EXTRA_LAUNCH, launch)

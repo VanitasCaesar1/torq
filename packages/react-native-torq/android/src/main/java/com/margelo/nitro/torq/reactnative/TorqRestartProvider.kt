@@ -20,9 +20,6 @@ class TorqRestartProvider : ContentProvider() {
     } catch (error: Throwable) {
       Log.w("Torq", "WebView keeps its folder in the restart process: ${error.message}")
     }
-    context?.let {
-      if (java.io.File(it.filesDir, "spike-webview").exists()) android.webkit.WebView(it).loadData("a", "text/plain", null)
-    }
     return true
   }
 

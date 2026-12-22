@@ -1,10 +1,10 @@
-# How often the app's window stays black after Torq restarts it. This branch is not merged.
-name: spike-restart-levels
+# Edge cases of Torq's restart on Android. This branch is not merged.
+name: spike-restart-edges
 on:
   push:
-    branches: [spike/restart-levels]
+    branches: [spike/restart-edges]
 concurrency:
-  group: spike-restart-levels-${{ github.sha }}
+  group: spike-restart-edges-${{ github.sha }}
   cancel-in-progress: true
 permissions:
   contents: read
@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: ["24", "29", "31", "34", "36"]
+        api: ["26", "29", "34", "35", "36"]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -41,8 +41,9 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - run: bun install --frozen-lockfile
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null && ffmpeg -version | head -1
       - run: |
-          T=default; [ "${{ matrix.api }}" = 36 ] && T=google_apis
+          T=default; case "${{ matrix.api }}" in 26|36) T=google_apis;; esac
           I="system-images;android-${{ matrix.api }};$T;x86_64"
           S=$(ls -d $ANDROID_HOME/cmdline-tools/*/bin | tail -1)
           yes | $S/sdkmanager --licenses > /dev/null || true
@@ -51,14 +52,14 @@ jobs:
           echo "ANDROID_AVD_HOME=$HOME/.android/avd" >> $GITHUB_ENV
           export ANDROID_AVD_HOME=$HOME/.android/avd
           echo no | $S/avdmanager create avd -n spike -k "$I" -d pixel_5
-      - run: bun scripts/zz-restart.ts --framework react-native --image google_apis --work "$RUNNER_TEMP/restart"
+      - run: bun scripts/zz-restart.ts --work "$RUNNER_TEMP/restart"
         env:
           API: ${{ matrix.api }}
-          MINUTES: "16"
+          MINUTES: "26"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
-          name: levels-${{ matrix.api }}
+          name: edges-${{ matrix.api }}
           path: |
             ${{ runner.temp }}/restart/logs
             ${{ runner.temp }}/restart/results
