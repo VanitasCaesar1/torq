@@ -1,7 +1,7 @@
 // `torq sim-host` (docs/designs/sim-host.md, "Commands"): writes a sim host's folder, saves hosts and their tokens in the
 // checkout, and makes tokens over SSH. Also how every command reaches a host, and `torq sim files`.
 import { existsSync } from 'node:fs'
-import { mkdir, readFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join, relative, resolve } from 'node:path'
 import { intOption, stringOption, type ParsedCommand } from '../args'
 import { ensureGitignored, findAppRoot } from '../config'
@@ -30,6 +30,7 @@ import {
   readHosts,
   realSshDeps,
   removeHost,
+  revokeOverSsh,
   saveHost,
   sshAddresses,
   TOKEN,
@@ -97,11 +98,13 @@ function domainOption(value: string): string {
 }
 
 /** An `https:` origin, which may have a port. */
-function originOption(flag: string, value: string): string {
+function originOption(what: string, value: string): string {
   const url = URL.canParse(value) ? new URL(value) : null
-  if (url === null || url.protocol !== 'https:' || url.username || url.password || url.search || url.hash)
-    throw new CliError(`${flag} takes an https address, for example https://sims.example.com`)
-  if (url.pathname !== '/') throw new CliError(`${flag} takes an address without a path`)
+  if (url === null || url.protocol !== 'https:')
+    throw new CliError(`${what} must start with https://, for example https://sims.example.com`)
+  if (url.username || url.password || url.search || url.hash)
+    throw new CliError(`${what} must have no user name, query or #`)
+  if (url.pathname !== '/') throw new CliError(`${what} must have no path`)
   return url.origin
 }
 
@@ -151,7 +154,9 @@ async function init(ctx: Context, parsed: ParsedCommand, deps: HostDeps): Promis
   if (previous !== null) {
     const again = Object.entries(asked).flatMap(([flag, value]) => (value === undefined ? [] : [`--${flag}`, value]))
     ctx.out('If the folder is on the server already, first fetch its .env, which holds what was added there:')
-    ctx.out(`  scp user@server:torq-sim/.env ${shown}/.env && ${['torq sim-host init', ...again].join(' ')}`)
+    ctx.out(
+      `  mkdir -p ${shown} && scp user@server:torq-sim/.env ${shown}/.env && ${['torq sim-host init', ...again].join(' ')}`,
+    )
   }
   ctx.out('Next:')
   ctx.out(`  ssh user@server 'mkdir -p torq-sim' && scp ${files.join(' ')} user@server:torq-sim/`)
@@ -165,7 +170,10 @@ async function init(ctx: Context, parsed: ParsedCommand, deps: HostDeps): Promis
 
 /** What a person gave for an HTTPS host's token. It is never printed. */
 async function givenToken(ctx: Context): Promise<string> {
-  const token = (ctx.env.TORQ_SIM_TOKEN?.trim() || (await ctx.readSecret('Token of the sim host: '))).trim()
+  const given =
+    ctx.env.TORQ_SIM_TOKEN?.trim() ||
+    (await ctx.readSecret('Token of the sim host: ', 'Set TORQ_SIM_TOKEN to the token instead'))
+  const token = given.trim()
   ctx.registerSecret?.(token)
   if (!TOKEN.test(token))
     throw new CliError('that is not a sim host token: `torq sim-host token` prints one that starts with torq_sim_')
@@ -180,7 +188,11 @@ async function add(ctx: Context, parsed: ParsedCommand, deps: HostDeps): Promise
 
   if (target.includes('://')) {
     if (dir !== undefined) throw new CliError('--dir goes with an SSH target')
-    const host: SimHost = { url: originOption('the address', target), token: await givenToken(ctx), tokenName: null }
+    const host: SimHost = {
+      url: originOption("the host's address", target),
+      token: await givenToken(ctx),
+      tokenName: null,
+    }
     // Saved only when the host takes the token. The sessions are a route an agent's token may use too.
     const connection = await connect(ctx, host, deps)
     await connection.client.sessions().finally(connection.close)
@@ -203,14 +215,24 @@ async function add(ctx: Context, parsed: ParsedCommand, deps: HostDeps): Promise
 
   try {
     const addresses = await sshAddresses(deps.ssh, ctx.env, ssh.ssh)
-    if (!namesPublic(addresses))
-      ctx.err(
-        `No public address found for ${ssh.ssh}. Add the server's public address to SIM_BLOCK in its .env yourself`,
-      )
-    if (addresses.length > 0 && (await blockAddresses(deps.ssh, ctx.env, ssh, addresses)))
-      ctx.out(
-        `Added ${addresses.join(', ')} to SIM_BLOCK on the server and started it again, so apps on the sim can not reach it. If it has another public address, add that too`,
-      )
+    const found = namesPublic(addresses)
+    const none = `No public address found for ${ssh.ssh}.`
+    const byHand = `${none} Add the server's public address to SIM_BLOCK in its .env yourself`
+    const added =
+      addresses.length > 0 &&
+      (await blockAddresses(deps.ssh, ctx.env, ssh, addresses).catch((error: unknown) => {
+        if (!found) ctx.err(byHand)
+        throw error
+      }))
+    const did = `Added ${addresses.join(', ')} to SIM_BLOCK on the server and started it again`
+    if (!added) {
+      if (!found) ctx.err(byHand)
+    } else if (found)
+      ctx.out(`${did}, so apps on the sim can not reach it. If it has another public address, add that too`)
+    else {
+      ctx.err(none)
+      ctx.out(`${did}. Apps on the sim can still reach the server's public address until it is added there`)
+    }
   } catch (error) {
     ctx.err(`The host is saved, but ${error instanceof Error ? error.message : String(error)}`)
   }
@@ -232,8 +254,14 @@ async function remove(ctx: Context, parsed: ParsedCommand, deps: HostDeps): Prom
   await endTunnel(root, name, deps.tunnel)
   await removeHost(root, name)
   ctx.out(`Removed ${name} from this checkout`)
+  // This checkout can no longer name the host, so what is printed here must work without it.
+  const token = host.tokenName ?? '<token name>'
+  const how =
+    host.ssh === undefined
+      ? `Do that through a host saved over SSH: \`torq sim-host token <ssh host> --revoke ${token}\` (\`--list\` shows the names)`
+      : `To revoke it: ${revokeOverSsh(host, token)}`
   ctx.out(
-    `Its token${host.tokenName === null ? '' : ` ${host.tokenName}`} still works on the host until it expires or is revoked with \`torq sim-host token <name> --revoke\``,
+    `Its token${host.tokenName === null ? '' : ` ${host.tokenName}`} still works on the host until it expires or is revoked. ${how}`,
   )
 }
 
@@ -268,7 +296,8 @@ async function token(ctx: Context, parsed: ParsedCommand, deps: HostDeps): Promi
     return
   }
   if (revoke !== undefined) {
-    await gateToken(deps.ssh, ctx.env, host, ['--revoke', revoke])
+    const names = `. \`torq sim-host token ${name} --list\` shows the names`
+    await gateToken(deps.ssh, ctx.env, host, ['--revoke', revoke], names)
     ctx.out(`Revoked ${revoke}. Its sessions have ended`)
     return
   }
@@ -303,13 +332,14 @@ export async function simFiles(ctx: Context, parsed: ParsedCommand, deps: HostDe
   const connection = await connect(ctx, host, deps)
   try {
     if (asked === undefined) await ensureGitignored(root)
-    const session = await connection.client.session(id)
+    // Under the name this checkout knows the host by, which the other commands take.
+    const session = { ...(await connection.client.session(id)), host: name }
     const result = session.result === null ? null : sessionResult(session)
     const place = (file: string) => (isReport(file) ? null : evidenceFileName(file))
     // A folder of a person's own keeps its files. Torq's own folder is written again.
     if (asked !== undefined) {
       const made = [
-        ...(result === null ? [] : ['check/report.html', 'check/summary.md', 'check/crash.txt']),
+        ...(result === null ? [] : ['check/result.json', 'check/report.html', 'check/summary.md', 'check/crash.txt']),
         ...(session.state === 'ended' ? ['session/report.html'] : []),
       ]
       const there = [...(await connection.client.files(id)).map((file) => place(file.name)), ...made].find(
@@ -319,10 +349,15 @@ export async function simFiles(ctx: Context, parsed: ParsedCommand, deps: HostDe
         throw new CliError(`--out: ${join(out, there as string)} exists. Name an empty or a new folder`)
     }
     const written = await downloadEvidence(connection.client, id, out, place, ctx.err)
-    if (written.length > 0) ctx.out(`Downloaded ${written.length} files to ${relative(ctx.cwd, out) || '.'}`)
+    if (written.length > 0)
+      ctx.out(
+        `Downloaded ${written.length} ${written.length === 1 ? 'file' : 'files'} to ${relative(ctx.cwd, out) || '.'}`,
+      )
     if (result !== null && written.length > 0) {
       const check = join(out, 'check')
       await mkdir(check, { recursive: true })
+      // In place of the host's file, which names the session by the host's own name. Its list of files stays.
+      await writeFile(join(check, 'result.json'), `${JSON.stringify(result, null, 2)}\n`)
       const evidence = await hostEvidence(result, check, out, written)
       await writeReports(check, { result, ...evidence }, {})
       ctx.out(`  ${relative(ctx.cwd, check) || '.'}/report.html`)

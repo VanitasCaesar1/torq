@@ -233,7 +233,7 @@ describe('a tunnel of one command', () => {
       ...['ssh', '-N', '-L', '/tmp/x/s:127.0.0.1:7788'],
       ...['-o', 'ExitOnForwardFailure=yes', '-o', 'ClearAllForwardings=no'],
       ...['-o', 'ControlMaster=no', '-o', 'ControlPath=none'],
-      ...['-o', 'ServerAliveInterval=15', '--', 'me@vps'],
+      ...['-o', 'ServerAliveInterval=15', '-o', 'LogLevel=ERROR', '--', 'me@vps'],
     ])
     expect(() => sshArgs('-oProxyCommand=x', '/tmp/x/s')).toThrow('not an SSH target')
   })
@@ -272,6 +272,21 @@ describe('a tunnel of one command', () => {
     on.deps.now = () => (time += 10_000)
     await expect(openTunnel(TARGET, {}, on.deps)).rejects.toThrow('no gate answered')
     expect(on.ssh.every((one) => !one.running)).toBe(true)
+  })
+
+  test('gives the gate 15 seconds once ssh has signed in, and 120 while ssh signs in', async () => {
+    const on = world()
+    on.answers = false
+    let time = 0
+    on.deps.now = () => time
+    on.deps.sleep = async (ms) => void (time += ms)
+    await expect(openTunnel(TARGET, {}, on.deps)).rejects.toThrow('no gate answered')
+    expect(time).toBe(15_000)
+
+    time = 0
+    on.signsIn = true
+    await expect(openTunnel(TARGET, {}, on.deps)).rejects.toThrow('no gate answered')
+    expect(time).toBe(120_000)
   })
 })
 

@@ -126,6 +126,10 @@ function libraryCheck(missing: string[] | null): Check {
   }
 }
 
+/** What to do on a machine where Torq starts no emulator. `torq sim check`, `setup` and `doctor` all say it. */
+export const OTHER_SIMS =
+  'Use one that is running, or a phone, with `torq sim check --serial`, or a sim host with `torq sim check --host` (`torq sim-host init` sets one up)'
+
 /** One line for each thing a sim needs. `image` is the one asked about; else the installed one. */
 export function doctorChecks(
   facts: DoctorFacts,
@@ -137,7 +141,7 @@ export function doctorChecks(
         ok: false,
         about: 'machine',
         text: `Torq starts an emulator only on x86_64 Linux, and this is ${facts.platform} ${facts.arch}`,
-        fix: 'On macOS Torq does not start an emulator; it uses one that is running, or a phone, through `--serial`',
+        fix: OTHER_SIMS,
       },
     ]
   const chosen = image ?? facts.installed.images[0] ?? 'google_apis'

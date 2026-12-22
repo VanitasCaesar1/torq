@@ -142,6 +142,10 @@ const inFolder = (dir: string, command: string): string => `cd -- ${quote(dir.re
 
 const tail = (text: string): string => text.trim().split('\n').slice(-5).join('\n')
 
+/** The line a person runs to revoke a token when this checkout no longer knows the host. */
+export const revokeOverSsh = (host: { ssh: string; dir: string }, token: string): string =>
+  `ssh ${host.ssh} ${quote(inFolder(host.dir, `docker compose exec -T gate torq-sim token --revoke ${quote(token)}`))}`
+
 async function remote(deps: SshDeps, env: Env, target: string, command: string) {
   return deps.run(['ssh', '--', checkTarget(target), command], env)
 }
@@ -155,6 +159,8 @@ export async function gateToken(
   env: Env,
   host: { ssh: string; dir: string },
   args: string[],
+  /** What to add when the gate refuses. */
+  refused = '',
 ): Promise<Record<string, unknown>> {
   const command = `docker compose exec -T gate torq-sim token ${args.map(quote).join(' ')}`
   const { code, stdout, stderr } = await remote(deps, env, host.ssh, inFolder(host.dir, command))
@@ -165,9 +171,11 @@ export async function gateToken(
     // What was printed is no answer of the gate's.
   }
   if (code === 0 && typeof answer === 'object' && answer !== null) return answer
-  const why = typeof answer?.error === 'string' ? answer.error : tail(stderr)
+  if (typeof answer?.error === 'string')
+    throw new CliError(`the gate on ${host.ssh} refused: ${answer.error}${refused}`)
+  const why = tail(stderr)
   throw new CliError(
-    `the gate on ${host.ssh} did not answer${why === '' ? '' : `: ${why}`}\nCheck that \`docker compose up -d\` ran in the folder "${host.dir}" there, and pass --dir when it is another one`,
+    `the gate on ${host.ssh} did not answer${why === '' ? '' : `: ${why}`}\nCheck that \`docker compose up -d\` ran in the folder "${host.dir}" there. When it is another folder, \`torq sim-host add <name> <target> --dir <dir>\` saves it`,
   )
 }
 
