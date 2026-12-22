@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { sha256Hex } from 'torq-protocol'
 import type { AdbRunner } from '../src/sim/adb'
 import { codecOf, Mp4Writer, startRecording } from '../src/sim/record'
-import { StreamReader } from '../src/sim/scrcpy/packets'
+import { StreamReader, type StreamItem } from '../src/sim/scrcpy/packets'
 import { SCRCPY_SHA256, serverCommand } from '../src/sim/scrcpy/server'
 
 const stream = readFileSync(join(import.meta.dir, 'fixtures/sim/turned.scrcpy'))
@@ -66,6 +66,51 @@ describe('Mp4Writer', () => {
     // The last picture stays until the end.
     expect(await read('video-2.mp4')).toMatchObject({ size: '1024x484', packets: 6 })
     expect(writer.files[1]!.seconds).toBeGreaterThan(1)
+  })
+
+  test('takes its names from its caller, and begins a new file at a picture that stands alone once one is full', async () => {
+    const writer = new Mp4Writer(folder, () => 0, { name: (index) => `part-${index}.mp4`, maxFileBytes: 1 })
+    const [size, config, key, ...others] = new StreamReader().feed(stream)
+    const pictures = [key!, ...others.slice(0, 11), key!, ...others.slice(12, 23)]
+    let at = 0
+    for (const item of [size!, config!, ...pictures])
+      await writer.write(item.kind === 'packet' && !item.config ? { ...item, ptsUs: (at += 200_000) } : item, 0)
+    await writer.closeFile()
+    expect(writer.files.map((file) => file.name)).toEqual(['part-0.mp4', 'part-1.mp4'])
+    expect(await read('part-0.mp4')).toMatchObject({ packets: 12 })
+    expect(await read('part-1.mp4')).toMatchObject({ packets: 12 })
+    expect(writer.bytes).toBeGreaterThan(1000)
+  })
+
+  test('holds no more than 32 MB of pictures that need the one before', async () => {
+    const writer = new Mp4Writer(folder, () => 0)
+    const [size, config, key, delta] = new StreamReader().feed(stream)
+    let at = 0
+    const write = (item: StreamItem) =>
+      writer.write(item.kind === 'packet' && !item.config ? { ...item, ptsUs: (at += 200_000) } : item, 0)
+    for (const item of [size!, config!, key!]) await write(item)
+    const data = new Uint8Array(4 * 1024 * 1024).fill(255)
+    data.set([0, 0, 0, 1, 0x41])
+    const large = { ...delta!, data } as StreamItem
+    for (let count = 0; count < 12; count++) await write(large)
+    // The file ended at the eighth, and nothing is recorded until a picture stands alone again.
+    expect(writer.files).toHaveLength(1)
+    expect(await read('video.mp4')).toMatchObject({ packets: 8 })
+    await write(key!)
+    await writer.closeFile()
+    expect(writer.files.map((file) => file.name)).toEqual(['video.mp4', 'video-2.mp4'])
+  })
+
+  test('and counts tiny ones too', async () => {
+    const writer = new Mp4Writer(folder, () => 0)
+    const [size, config, key, delta] = new StreamReader().feed(stream)
+    for (const item of [size!, config!]) await writer.write(item, 0)
+    await writer.write({ ...key!, ptsUs: 0 } as StreamItem, 0)
+    const tiny = { ...delta!, data: Uint8Array.of(0, 0, 0, 1, 0x41) } as StreamItem
+    for (let ptsUs = 1; ptsUs <= 33_000; ptsUs++) await writer.write({ ...tiny, ptsUs } as StreamItem, 0)
+    await writer.write({ ...key!, ptsUs: 40_000 } as StreamItem, 0)
+    await writer.closeFile()
+    expect(writer.files).toHaveLength(2)
   })
 
   test('a killed run keeps everything up to the last whole picture', async () => {
