@@ -1097,7 +1097,7 @@ export const COMMANDS = {
     },
   },
   sim: {
-    usage: 'torq sim <build|check>',
+    usage: 'torq sim <build|check|setup|doctor|list|stop>',
     summary: 'Check an update on a real Android build (experimental)',
     hidden: true,
     options: {},
@@ -1118,12 +1118,14 @@ export const COMMANDS = {
         positionals: 0,
       },
       check: {
-        usage: 'torq sim check --serial <id> [--build <dir>] [--out <dir>] [--replace-app] [--no-assets] [--json]',
+        usage:
+          'torq sim check [--serial <id>] [--build <dir>] [--keep] [--out <dir>] [--replace-app] [--no-assets] [--json]',
         summary: "Run this checkout's update on a real build of the app and say whether it is healthy",
         notes: [
           'It builds the update as `torq publish` does, puts a sim build on the emulator or phone, publishes the update on a server of its own on this machine, and opens the app until the app says what became of it. Your Torq server is not asked and nothing is published there.',
-          '--serial <id>    the emulator or phone, as `adb devices` lists it',
+          '--serial <id>    an emulator that runs or a phone, as `adb devices` lists it. Without it, Torq starts an emulator of its own and stops it at the end',
           '--build <dir>    a sim build made earlier, for example from the commit users have. Without it, one is made or reused',
+          '--keep           leave the emulator running with the app on it. `torq sim stop local` ends it',
           '--out <dir>      where the result and the screenshots go (default .torq/sim/runs/<id>)',
           '--replace-app    go on when the app is installed and is not a sim build. Its data on that phone is lost',
           '--no-assets      as for `torq publish`, for NitroUI',
@@ -1133,12 +1135,46 @@ export const COMMANDS = {
         options: {
           serial: { type: 'string' },
           build: { type: 'string' },
+          keep: { type: 'boolean' },
           out: { type: 'string' },
           'replace-app': { type: 'boolean' },
           'no-assets': { type: 'boolean' },
           json: { type: 'boolean' },
         },
         positionals: 0,
+      },
+      setup: {
+        usage: 'torq sim setup [--image google_apis|plain] [--accept-android-licenses]',
+        summary: 'Download the emulator and one Android image from Google',
+        notes: [
+          "For x86_64 Linux. It runs `torq sim doctor` first, shows Google's Android SDK licence and asks, then downloads the emulator, platform-tools and one image into ~/.torq/sim/sdk/.",
+          '--image <name>               google_apis (the default, with Google Play services, 1.7 GB) or plain (0.8 GB)',
+          "--accept-android-licenses    accept Google's Android SDK licence without being asked",
+        ],
+        options: { image: { type: 'string' }, 'accept-android-licenses': { type: 'boolean' } },
+        positionals: 0,
+      },
+      doctor: {
+        usage: 'torq sim doctor',
+        summary: 'Say whether this machine can run a sim, and how to fix what stops it',
+        notes: ['It exits 0 when a sim can run here and 1 when not.'],
+        options: {},
+        positionals: 0,
+      },
+      list: {
+        usage: 'torq sim list',
+        summary: 'List the emulators that Torq started on this machine',
+        options: {},
+        positionals: 0,
+      },
+      stop: {
+        usage: 'torq sim stop <serial|local>',
+        summary: 'Stop an emulator that Torq started and remove its files',
+        notes: [
+          '<serial> is one that `torq sim list` shows. `local` stops every one that `torq sim check --keep` left.',
+        ],
+        options: {},
+        positionals: 1,
       },
     },
   },
