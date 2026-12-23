@@ -41,13 +41,13 @@ export function makeContext(
   const readStdin = () =>
     stdin === undefined ? Promise.reject(new Error('no stdin expected')) : Promise.resolve(stdin)
   const answers = Array.isArray(secret) ? [...secret] : null
-  const readSecret = (prompt: string) => {
+  const readSecret = (prompt: string, instead: string) => {
     prompts.push(prompt)
     if (secret === undefined) return Promise.reject(new Error('no prompt expected'))
     if (answers === null) return Promise.resolve(secret as string)
     const next = answers.shift()
     return next === undefined
-      ? Promise.reject(new Error(`more prompts than answers: ${prompt}`))
+      ? Promise.reject(new Error(`more prompts than answers: ${prompt}${instead}`))
       : Promise.resolve(next)
   }
   return {

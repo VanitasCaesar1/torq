@@ -531,7 +531,11 @@ describe('torq sim agent', () => {
     const ran = await torq(p.root, ['sim', 'agent', `vps/${id}`], world())
     expect(ran.code).toBe(0)
     const token = /torq_sim_[\w-]{43}/.exec(ran.out)?.[0] as string
-    expect(ran.out).toContain(`The agent can use sim vps/${id}`)
+    expect(ran.out).toMatch(
+      new RegExp(
+        `The agent can use sim vps/${id}\\. As things stand it ends at \\d\\d:\\d\\d\\. Using it moves that later, up to`,
+      ),
+    )
     expect(ran.out).toContain(`export AGENT_DEVICE_SESSION=torq-${id}`)
     expect(ran.out).toContain(
       `npx agent-device@0.22.8 connect proxy --daemon-base-url ${gate.url}/v1/sessions/${id}/agent-device`,

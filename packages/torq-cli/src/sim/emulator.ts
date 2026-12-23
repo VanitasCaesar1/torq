@@ -9,6 +9,7 @@ import { basename, dirname, join } from 'node:path'
 import { CliError } from '../errors'
 import { childEnv } from '../ship/env'
 import { spawnAdb, type AdbRunner } from './adb'
+import { OTHER_SIMS } from './doctor'
 import { AVD_NAME, writeAvd } from './sdk/avd'
 import { simDir } from './lock'
 import { installedPackages, sdkDir } from './sdk/install'
@@ -293,7 +294,7 @@ export interface Emulator {
 function refuseOtherMachines(deps: EmulatorDeps): void {
   if (deps.platform === 'linux' && deps.arch === 'x64') return
   throw new CliError(
-    `Torq starts an emulator only on x86_64 Linux, and this is ${deps.platform} ${deps.arch}. On macOS Torq does not start an emulator; it uses one that is running, or a phone, through \`--serial\``,
+    `Torq starts an emulator only on x86_64 Linux, and this is ${deps.platform} ${deps.arch}. ${OTHER_SIMS}`,
   )
 }
 

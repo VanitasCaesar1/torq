@@ -66,6 +66,9 @@ export class HostError extends HttpError {
   }
 }
 
+/** A session, or a list or an action of one. A file of it may be missing when the session is there. */
+const OF_SESSION = /^\/v1\/sessions\/([0-9A-Za-z]{4,16})(\/(agent|links|files))?(\?.*)?$/
+
 /** A file that is longer than evidence can be. */
 class OversizeError extends CliError {}
 
@@ -97,16 +100,21 @@ export class HostClient {
         redirect: 'error',
       })
     } catch (error) {
-      throw new CliError(`could not reach the host at ${this.url}: ${error instanceof Error ? error.message : error}`)
+      throw new CliError(
+        `could not reach the host at ${this.url}: ${error instanceof Error ? error.message : error}\nCheck the address, and that \`docker compose up -d\` ran on the server`,
+      )
     }
     if (response.ok) return response
     const body = (await response.json().catch(() => null)) as Partial<ErrorBody> | null
     const error = body?.error
     const said = typeof error?.message === 'string' ? error.message.slice(0, 500) : `the host said ${response.status}`
+    const missing = response.status === 404 && error?.code === 'not_found' ? OF_SESSION.exec(path)?.[1] : undefined
     const message =
       response.status === 401
         ? 'the host does not take this token: it ended or was revoked. `torq sim-host add` saves a new one'
-        : said
+        : missing !== undefined
+          ? `the host has no session "${missing}", or it is another token's. \`torq sim list\` shows the open ones`
+          : said
     throw new HostError(response.status, error?.code ?? null, message, error?.freeAt ?? null, error?.reason ?? null)
   }
 
@@ -125,7 +133,7 @@ export class HostClient {
       health.protocol > PROTOCOL
         ? `the host speaks protocol ${health.protocol} and this torq ${PROTOCOL}. Update torq-cli on this machine`
         : health.protocol < PROTOCOL
-          ? `the host speaks protocol ${health.protocol} and this torq ${PROTOCOL}. Update the host: fetch its .env first (\`scp user@server:torq-sim/.env .torq/sim-host/.env\`), run \`torq sim-host init\` again, copy the folder, then \`docker compose up -d\``
+          ? `the host speaks protocol ${health.protocol} and this torq ${PROTOCOL}. Update the host: fetch its .env first (\`mkdir -p .torq/sim-host && scp user@server:torq-sim/.env .torq/sim-host/.env\`), run \`torq sim-host init\` again, copy the folder, then \`docker compose up -d\``
           : `${this.url} is not a sim host`,
     )
   }

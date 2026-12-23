@@ -7,7 +7,7 @@ import { CliError } from '../errors'
 import { headCommit } from '../git'
 import type { SimBuildDeps } from '../sim/build'
 import { HostError, type HostClient } from '../sim/host/client'
-import { findHost, findSession, type SimHost } from '../sim/host/hosts'
+import { findHost, findSession, readHosts, type SimHost } from '../sim/host/hosts'
 import type { Session } from '../sim/host/protocol'
 import { keepTunnel } from '../sim/host/tunnel'
 import { at, noResult, onRunner, readProject, runOnHost, simBuildFor, startOrder } from './sim-check'
@@ -40,13 +40,13 @@ async function show(ctx: Context, { root, name, host, client, id, print }: Shown
     link = link.replace(client.url, await keepTunnel(kept, deps.tunnel))
   }
   ctx.out(link)
+  // An SSH host's link goes to this machine's end of the tunnel.
+  const works = `works once, within 10 minutes${host.ssh === undefined ? '' : ', on this computer only'}`
   if (print) {
-    ctx.err('The link works once, within 10 minutes')
+    ctx.err(`The link ${works}`)
     return
   }
-  await deps
-    .open(link)
-    .catch(() => ctx.err('No browser could be opened. Open the link yourself. It works once, within 10 minutes'))
+  await deps.open(link).catch(() => ctx.err(`No browser could be opened. Open the link yourself. It ${works}`))
 }
 
 /** `torq sim open <session>`, or `--host <name>` for a new session without a check. */
@@ -85,6 +85,11 @@ export async function simOpen(
   // Before the build, which takes minutes: a host that can't be reached stops here.
   const connection = await connect(ctx, host, deps.host)
   try {
+    // Before the build and the start, which would end the agent's own open session. An older host does not say.
+    if ((await connection.client.host()).tokenKind === 'agent')
+      throw new CliError(
+        `the token for ${name} is an agent's, and only a person gets a page with control. \`torq sim check --host ${name} --keep\` gives you a sim, and \`torq sim share\` a link to watch`,
+      )
     const target = { abi: 'x86_64', sim: "a host's sim" } as const
     const made = await simBuildFor(ctx, checkout, buildDir, target, deps.build)
     const git = (await headCommit(root)) ?? { commit: null, dirty: false }
@@ -123,14 +128,20 @@ function minutesOf(value: string | undefined): number | null {
 
 /** `torq sim share <session>`: a link to watch, or with `--revoke` an end to all of them. */
 export async function simShare(ctx: Context, parsed: ParsedCommand, deps: HostDeps): Promise<number> {
-  const minutes = minutesOf(stringOption(parsed.values.for))
+  const asked = stringOption(parsed.values.for)
+  const minutes = minutesOf(asked)
   const revoke = parsed.values.revoke === true
   if (revoke && minutes !== null) throw new CliError('pass --for or --revoke, not both')
-  const { name, host, id } = await findSession(findAppRoot(ctx.cwd), parsed.positionals[0] ?? '')
-  if (host.ssh !== undefined && !revoke)
+  const root = findAppRoot(ctx.cwd)
+  const { name, host, id } = await findSession(root, parsed.positionals[0] ?? '')
+  if (host.ssh !== undefined && !revoke) {
+    const other = [...(await readHosts(root))].find(([, one]) => one.url !== undefined)?.[0]
     throw new CliError(
-      `${name} has no address that others can open. Set one with \`torq sim-host init --domain <name>\` or \`--origin <url>\`, then \`torq sim-host add ${name} https://…\``,
+      other === undefined
+        ? `${name} has no address that others can open. Set one with \`torq sim-host init --domain <name>\` or \`--origin <url>\`, then \`torq sim-host add ${name} https://…\``
+        : `${name} is reached over SSH, so nobody else can open a link of it. If ${other} is the same server, share it as \`${other}/${id}\``,
     )
+  }
   const connection = await connect(ctx, host, deps)
   try {
     if (revoke) {
@@ -139,7 +150,9 @@ export async function simShare(ctx: Context, parsed: ParsedCommand, deps: HostDe
       return 0
     }
     ctx.out(await connection.client.link(id, { kind: 'w', for: minutes }))
-    ctx.err('Anyone with this link can watch the sim until the session ends. `--revoke` ends it sooner')
+    const until =
+      asked === undefined ? 'until the session ends' : `for ${asked}, or until the session ends if that is sooner`
+    ctx.err(`Anyone with this link can watch the sim ${until}. \`--revoke\` ends it sooner`)
     return 0
   } finally {
     connection.close()

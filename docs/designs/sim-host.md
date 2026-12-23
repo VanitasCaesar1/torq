@@ -262,8 +262,9 @@ emulator started. One whose wipe or firewall fails never connects, so it is `no_
     reason. One that has not been used waits for the gate to come back.
 3.  The next start wipes `/data/emu`, `/data/box` and `/data/share`, and exits unless all three are empty.
 
-**The machine** needs 4 CPUs and 10 GB of memory, of which the slot may use 6 and the gate 1; `doctor` says when it
-has less. A slot starts Android as soon as the gate has connected to it.
+**The machine** needs 4 CPUs, and should have 10 GB of memory, of which the slot may use 6 and the gate 1. With less,
+`doctor` warns that a sim may be slow or be ended for lack of memory, and exits 0. Below 5.5 GB it refuses: a check on a
+6.2 GB host took 4.7 to 4.8 GB in its slot, and the gate and the system need the rest. A slot starts Android as soon as the gate has connected to it.
 
 ## Access
 
@@ -656,7 +657,7 @@ Text, to the page:
 | `log` | `{ lines }`, not for watchers |
 | `touch` | `{ x, y, by }`: where a tap landed, for the ring |
 | `refused` | `{ what, why }`: the `t` of the message, and `not_open`, `not_driving`, `stopping` or `someone_drives` |
-| `beat` | Nothing. It goes with every ping, which a page cannot see. A page that got nothing at all for 30 seconds takes its connection as lost and connects again |
+| `beat` | Nothing. It goes with every ping, which a page cannot see. A page that got nothing at all for 35 seconds, or for 12 while its person drives, takes its connection as lost and connects again |
 
 Text, from the page. Only a person's view may send any; from a watcher's view and from tokens, the CLI's included,
 they are dropped and counted, and 20 in a minute close the connection.
@@ -962,7 +963,7 @@ who takes over stops it, and so does the end of the session.
 `torq sim agent 7f3k` prints:
 
 ```text
-The agent can use sim vps/7f3k until 16:40.
+The agent can use sim vps/7f3k. As things stand it ends at 16:40. Using it moves that later, up to the host's limit for one session.
 
   export AGENT_DEVICE_DAEMON_AUTH_TOKEN=torq_sim_…
   export AGENT_DEVICE_SESSION=torq-7f3k
@@ -1000,7 +1001,10 @@ how many people watch, not who: a link has no name. This section adds what a pic
 *   **Rings:** a tap shows as a ring where it landed, blue for the agent and ink for a person, for 400 ms. With
     reduced motion it appears and disappears without growing.
 *   **Reconnecting:** at once, then after 1, 2, 4 and every 5 seconds. The last picture stays, dimmed, with its age. A
-    connection also counts as lost when nothing came for 30 seconds, and when the computer slept.
+    connection also counts as lost when the computer slept, and when nothing came for a while: each message starts the
+    wait again. It is 12 seconds while this person drives, whose beat comes every 5 to 6 seconds and whose control the
+    gate gives away after 15, and 35 seconds for one who watches, whose beat comes every 15 to 16. Then half a second
+    more, so that a timer that came late in a hidden tab lets waiting messages arrive first.
 *   **Titles** say who drives, in the browser's tab too: "You are driving · Tidewater", "The agent is driving",
     "Someone else is driving", "Stopping the agent", and "Nobody is driving", which is how a session opens.
 *   **The health window** is a band on the tape that ends at the mark "healthy" and begins 5 seconds before it.
@@ -1017,17 +1021,21 @@ As in simulators.md, with these additions:
     `session.watchUrl` is null.
 *   `torq sim open --host` prints and opens its link as soon as the session exists, waits until it is `open`, and
     returns. If the session ends first, it prints why and exits 1. With `--print` it opens no browser, for a link that
-    goes to a phone.
+    goes to a phone. With an `agent` token it is refused before the build, by `tokenKind` of `GET /v1/host`, so it ends
+    none of the agent's sessions.
 *   `torq sim stop --force` ends a session while a person drives. It needs a `person` token.
 *   `torq sim-host token <host> --list` lists the tokens' names, kinds and expiry.
 *   Ctrl+C before a session is `open` ends it. After a `--keep` check has its result the command returns, and the
     session goes on.
 *   The CLI finds a session by `vps/7f3k`, or by `7f3k` when the checkout knows one host.
+*   Results and reports that the CLI writes name the host as the checkout does, not by `SIM_NAME`.
+*   `torq sim-host remove` prints how to revoke the token without the checkout: over `ssh` for an SSH host, and through
+    a host saved over SSH for an https one.
 *   A host with another `protocol` is refused, with the side to update named.
 
 **SSH** is the system's `ssh`, with the user's own configuration: `ssh -N -L <folder>/s:127.0.0.1:7788 -o
-ExitOnForwardFailure=yes -o ClearAllForwardings=no -o ControlMaster=no -o ControlPath=none -o ServerAliveInterval=15
-<target>`.
+ExitOnForwardFailure=yes -o ClearAllForwardings=no -o ControlMaster=no -o ControlPath=none -o ServerAliveInterval=15 -o
+LogLevel=ERROR <target>`.
 
 Torq's own process holds the port on 127.0.0.1 from before `ssh` starts until the tunnel ends, and `ssh` forwards a
 unix socket instead of a port. So another account on the same machine can neither take the port, which would give it the

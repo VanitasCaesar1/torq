@@ -24,8 +24,8 @@ export TORQ_EXPERIMENTAL_SIM=1
 
 - x86_64 Linux with KVM, the Linux feature an emulator needs to run at a usable speed.
 - Docker with Docker Compose.
-- 4 CPUs and 10 GB of memory. Docker refuses to start the sim with fewer CPUs.
-- Disk for the Docker image, the emulator (1.7 GB to download, 3.8 GB on disk), the sim's data and the evidence of checks, which may take 10 GB. With less than 2 GB free, the host starts no check.
+- 4 CPUs, and 10 GB of memory. Docker refuses to start the sim with fewer CPUs. A server with 5.5 to 10 GB works, but a sim may be slow or be ended for lack of memory, and `torq sim doctor --host` warns about it. With under 5.5 GB it says that a sim can not run.
+- Disk for the Docker image, the emulator with its Android image (about 2.1 GB to download, 4.6 GB on disk), the sim's data and the evidence of checks, which may take 10 GB. With less than 2 GB free, the host starts no check.
 - SSH access for you, as a user that may run `docker`.
 
 Many cheap virtual servers have no KVM. Hetzner Cloud and Hostinger VPS plans are like this. Look on the server before you go on:
@@ -90,7 +90,7 @@ torq sim doctor --host vps
 
 `doctor --host` says whether the host can run a sim, and exits 0 when it can and 1 when not. Right after a start the sim may still be `booting`. A check waits for it.
 
-`torq sim-host list` shows the hosts this checkout knows. `torq sim-host remove vps` forgets one.
+`torq sim-host list` shows the hosts this checkout knows. `torq sim-host remove vps` forgets one. Its token still works, so [revoke it](#tokens) first.
 
 ## Reach the host
 
@@ -252,7 +252,7 @@ The host reads these from `.env` in its folder on the server. After a change, ru
 | `SIM_BLOCK` | the server's address, once added | More IPv4 addresses or ranges the app can't reach, with commas between them. |
 | `SIM_DNS` | `1.1.1.1` | The DNS server of the sim. |
 | `SIM_ORIGIN`, `SIM_DOMAIN` | from `init` | The host's `https` address. |
-| `SIM_NAME` | `vps` | The host's name in results. |
+| `SIM_NAME` | `vps` | The host's name on the live page. Results and commands use the name you saved the host under. |
 
 `init` also writes `TORQ_SIM_VERSION`, the image to run, and `SIM_SECRET_1`, which the two containers share.
 
@@ -293,6 +293,7 @@ Start with `torq sim doctor --host vps`. For a sim that is `off` it also prints 
 | `off (no_answer)` | The sim's container does not answer. Look at `docker compose logs sim-1`. Check that `ls /dev/kvm` finds it. |
 | `off (broken)` | The sim ended four times while it started. Look at `docker compose logs sim-1`. |
 | Fewer than 4 CPUs, or too little memory | Use a larger server. |
+| A warning about memory | The sim can run. If it is slow or ends by itself, use a server with 10 GB. |
 | Too little disk free | Free some, or lower `SIM_KEEP_GB`. |
 | `SIM_BLOCK` holds no public address | Add the server's public address to `.env` and run `docker compose up -d`. |
 
