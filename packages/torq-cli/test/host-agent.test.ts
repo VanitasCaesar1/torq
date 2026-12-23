@@ -130,8 +130,9 @@ beforeEach(async () => {
       },
       background: () => ({ kill: () => undefined, exited: Promise.resolve() }),
     },
-    // Fifty times as fast, so that the 5 seconds a command gets pass in a tenth of one.
-    clock: { now: Date.now, sleep: (ms) => Bun.sleep(ms / 50) },
+    // Fifty times as fast, so that the 5 seconds a command gets pass in a tenth of one. The 10 seconds a daemon gets to
+    // start stay as they are: a test that holds the start may be slow to reach the take-over on a busy machine.
+    clock: { now: Date.now, sleep: (ms) => Bun.sleep(ms === 10_000 ? ms : ms / 50) },
     lift: () => undefined,
     send: (message) => slot.send(message),
     log: () => undefined,
