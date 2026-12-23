@@ -23,6 +23,16 @@ export interface ProofApp {
   torq: string
   write: (code: ProofCode) => Promise<void>
   commit: (message: string) => Promise<void>
+  /**
+   * What is wrong about the place at the end of a check's explanation, or null when it is the line of the app's own code
+   * that throws in this behavior. The line is looked up in the file.
+   */
+  wrongPlace: (behavior: string, explanation: string) => Promise<string | null>
+  /**
+   * The names of files that only the source and its map have, and text of theirs that runs. NitroUI's bytecode has the
+   * names too, but as parts of function names and without the ending.
+   */
+  onlyInSource: { files: string[]; says: string }
 }
 
 const TEMPLATE = '@react-native-community/template@0.89.0'
@@ -39,6 +49,7 @@ if (behavior === 'block-on-load') {
 // An error in an effect's timer reaches Torq in both frameworks. NitroUI's Torq does not see one that a timer set at the
 // top of a module throws (apps/docs/content/docs/limitations.mdx).
 const EFFECT = `  useEffect(() => {
+    if (behavior === 'throw-late') setTimeout(() => findOrder('1234'), 1500)
     if (behavior !== 'throw-at-3s') return
     setTimeout(() => {
       throw new Error('proof: throw at 3 s')
@@ -46,10 +57,38 @@ const EFFECT = `  useEffect(() => {
   }, [])
 `
 
+/** An error class of the app's own, with a constructor, in a file of its own. */
+const errors = (string: string): string => `export class OrderNotFound extends Error {
+  constructor(id${string}) {
+    super('proof: there is no order ' + id)
+    this.name = 'OrderNotFound'
+  }
+}
+`
+
+/** What throws late, in another file than the class and the timer. */
+const orders = (string: string): string => `import { OrderNotFound } from './proofErrors'
+
+const known${string === '' ? '' : ': string[]'} = []
+
+export function findOrder(id${string}) {
+  if (known.includes(id)) return id
+  throw new OrderNotFound(id)
+}
+`
+
+/** The code that throws in each behavior whose place is looked at. */
+const THROWS: Record<string, string> = {
+  'throw-on-render': "throw new Error('proof: throw on render')",
+  'throw-at-3s': "throw new Error('proof: throw at 3 s')",
+  'throw-late': 'throw new OrderNotFound(id)',
+}
+
 const RN_APP = `import React, { useEffect, useState } from 'react'
 import { Image, NativeModules, PermissionsAndroid, Text, TextInput, View } from 'react-native'
 import { TorqProvider } from 'react-native-torq'
 import { asks, behavior } from './proof'
+import { findOrder } from './proofOrders'
 
 if (behavior === 'abort-on-load') NativeModules.CrashNow?.abortNow()
 if (behavior === 'kill-on-load') NativeModules.CrashNow?.killNow()
@@ -111,6 +150,7 @@ export default function App() {
 const NITRO_APP = `import { useEffect } from 'react'
 import { Text, View } from 'nitro-ui-renderer'
 import { behavior, native } from './proof'
+import { findOrder } from './proofOrders'
 
 native()
 ${ON_LOAD}
@@ -193,6 +233,8 @@ export async function createProofApp(options: {
   const nitro = framework === 'nitro-ui'
   const root = join(work, 'app')
   const inApp = { cwd: root }
+  const [folder, script, type] = nitro ? ['src/', 'ts', ': string'] : ['', 'js', '']
+  const ordersFile = `${folder}proofOrders.${script}`
   await rm(root, { recursive: true, force: true })
   const app: ProofApp = {
     root,
@@ -218,9 +260,23 @@ export async function createProofApp(options: {
       await sh('git add', [...git, 'add', '-A'], inApp)
       await sh('git commit', [...git, 'commit', '-q', '--allow-empty', '-m', message], inApp)
     },
+    wrongPlace: async (behavior, explanation) => {
+      const file = behavior === 'throw-late' ? ordersFile : nitro ? 'src/App.tsx' : 'App.js'
+      const lines = (await readFile(join(root, file), 'utf8')).split('\n')
+      const throwing = THROWS[behavior]
+      const at = lines.flatMap((line, n) => (throwing !== undefined && line.includes(throwing) ? [n] : []))
+      if (at.length !== 1) throw new Error(`${file} has ${at.length} lines that throw in ${behavior}`)
+      const [n] = at as [number]
+      const [, place, column] = / The error came from (\S+:\d+):(\d+)\.$/.exec(explanation) ?? []
+      if (place === `${file}:${n + 1}` && Number(column) <= (lines[n] as string).length) return null
+      return `it should end with the place ${file}:${n + 1}, and it says "${explanation}"`
+    },
+    onlyInSource: { files: [`proofOrders.${script}`, `proofErrors.${script}`], says: 'proof: there is no order' },
   }
   if (nitro) await createNitro(app, work, sh, tarball)
   else await createReactNative(app, work, sh, tarball)
+  await writeFile(join(root, ordersFile), orders(type))
+  await writeFile(join(root, `${folder}proofErrors.${script}`), errors(type))
   await app.write({ behavior: 'embedded' })
   await sh('torq init', [app.torq, 'init', '--no-install'], inApp)
 
