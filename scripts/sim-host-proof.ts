@@ -161,6 +161,9 @@ async function keepLook(id: string): Promise<void> {
     ['log', 'logcat -d -v threadtime'],
     ['windows', 'dumpsys window windows; dumpsys activity activities'],
     ['network', 'settings get global airplane_mode_on; cmd wifi status; dumpsys connectivity | head -150'],
+    // Whether Android gave up its Wi-Fi, who asked for an address, and whether the routes are there.
+    ['wifi', 'dumpsys wifi'],
+    ['dhcp', 'su 0 getprop init.svc.dhcpclient_wifi; su 0 ip route show table all; dumpsys network_stack'],
   ] as const) {
     const { out } = await run(`${id}, ${name}`, ask('shell', command), { cwd: HOST, secret: true })
     await writeFile(join(folder, `${name}.txt`), out)
@@ -348,10 +351,14 @@ async function walls(image: string, applicationId: string): Promise<Outcome> {
   if (uid === undefined) throw new Error(`the sim has no app ${applicationId}`)
   // Android may keep an app that is not in front off the network.
   await sh('bring the app to the front', adb('shell', 'monkey', '-p', applicationId, '1'), { cwd: HOST })
-  // The case before may have taken the sim offline, and Android needs a while to come back.
+  // The first live case takes the sim offline and back. It is online again after about 6 seconds.
   const ask = "(printf 'GET / HTTP/1.0\\r\\n\\r\\n'; sleep 2) | timeout 5 toybox nc -w 3 example.com 80 2>/dev/null"
   const wait = `for i in 1 2 3 4 5 6 7 8 9 10 11 12; do ${ask} | grep -q HTTP && exit 0; sleep 1; done; exit 1`
   await sh('wait for the network of the sim', adb('shell', wait), { cwd: HOST })
+  // A second DHCP client in the image may take the sim's routes away as it starts, so the slot ends it.
+  const client = await sh('the DHCP client of the image', adb('shell', 'su 0 getprop init.svc.dhcpclient_wifi'), {
+    cwd: HOST,
+  })
 
   const [control, app, box, other] = await Promise.all([
     run('the walls, open', [
@@ -372,6 +379,7 @@ async function walls(image: string, applicationId: string): Promise<Outcome> {
     ...wrongAnswers('box', answers(box.out), inside, (name) => (name === loopback.name ? 'reached' : 'no')),
     ...wrongAnswers('another user', answers(other.out), inside, () => 'no'),
   ]
+  if (client.trim() !== 'stopped') problems.push(`the image's own DHCP client is ${client.trim() || 'not known'}`)
   if (answers(box.out).get('name-lookup') !== 'no') problems.push('box can look up a name')
   if (answers(other.out).get('name-lookup') !== 'no') problems.push('another user can look up a name')
   return { got: `${shut.length} addresses shut for the app, box and another user`, problems }
