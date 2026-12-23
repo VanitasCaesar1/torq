@@ -1044,6 +1044,16 @@ describe('between the gate and the slot', () => {
     expect(got[0]?.get('x-agent-device-note')).toBe('ok')
   })
 
+  test('a file is asked for under the tenant its client names, and nothing else is', async () => {
+    const got = answers(() => Response.json({}))
+    const { token } = await access()
+    const tenant = (value: string) => ({ 'x-agent-device-tenant': value })
+    await ask(token, 'artifacts/a1', tenant('proxy'))
+    await ask(token, 'artifacts/a1', tenant('a b'))
+    await ask(token, 'artifacts', tenant('proxy'))
+    expect(got.map((headers) => headers.get('x-agent-device-tenant'))).toEqual(['proxy', null, null])
+  })
+
   test('a file that holds the slot’s secret is not passed on, and the others are sandboxed', async () => {
     let body = 'a picture'
     answers(() => new Response(body))
