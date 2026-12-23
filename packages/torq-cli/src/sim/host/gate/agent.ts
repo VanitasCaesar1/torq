@@ -118,6 +118,11 @@ export function openAgentRoutes({ db, sessions, now, random, secrets }: AgentRou
   ): Promise<Response | null> {
     const headers = ownHeaders(request.headers)
     if (body !== undefined) headers.set('content-type', 'application/json')
+    // A file belongs to the tenant its command named, and the daemon gives it to no other. With this header on a
+    // command it would ask for a lease that only agent-device's command line takes.
+    const tenant = request.headers.get('x-agent-device-tenant')
+    if (route.startsWith('artifacts/') && tenant !== null && /^[A-Za-z0-9._-]{1,128}$/.test(tenant))
+      headers.set('x-agent-device-tenant', tenant)
     const one = { token, cut: new AbortController() }
     const signal = AbortSignal.any([request.signal, one.cut.signal, turn.ended, AbortSignal.timeout(COMMAND_MS)])
     waiting.add(one)
