@@ -161,7 +161,7 @@ With Route A, a template reads the webhook's fields as `data.<name>`. With Route
 | `sentAt` | When this message was sent, as an ISO time. A retry has a later one. |
 | `appId`, `platform`, `channel` | The app, `ios` or `android`, and the channel. `appId` is `*` for an item about the whole deployment, and `platform` and `channel` are `null` when the item has none. |
 | `number` | The item's number in its app. |
-| `kind` | `failure_rate`, `regression`, `no_healthy_launches`, `server_outdated`, `server_keys` or `feedback`. |
+| `kind` | An alert: `failure_rate`, `regression`, `no_healthy_launches`, `ramp_held`, `push_credential`, `server_outdated` or `server_keys`. A report: `new_error_group` or `feedback`. A newer server can add kinds, so a template should handle one it does not know. |
 | `severity` | `alert` or `report`. |
 | `state` | `open`, `acknowledged` or `resolved`. |
 | `title` | One line, such as "Failure rate is above 5%". It can quote text a device or an app user sent, so a template must not treat it as markup. |
