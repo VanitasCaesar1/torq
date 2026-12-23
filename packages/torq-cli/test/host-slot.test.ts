@@ -675,7 +675,13 @@ describe('a check on a slot', () => {
 // ---- Android and the SDK folder -----------------------------------------------------------------------------------
 
 describe('bootAndroid', () => {
-  const machine = (ups: { listensAt?: number; packagesAt?: number; disablesAt?: number; bootsAt?: number }) => {
+  const machine = (ups: {
+    listensAt?: number
+    packagesAt?: number
+    disablesAt?: number
+    stopsAt?: number
+    bootsAt?: number
+  }) => {
     let time = 0
     const at = (when: number | undefined, out: string) => (time >= (when ?? 0) ? out : '')
     const calls: string[] = []
@@ -685,7 +691,9 @@ describe('bootAndroid', () => {
         ? at(ups.bootsAt ?? Number.POSITIVE_INFINITY, '1\n')
         : args.includes('disable-user')
           ? at(ups.disablesAt, `Package ${args.at(-1)} new state: disabled-user\n`)
-          : at(ups.packagesAt, 'package:/x.apk\n')
+          : args.at(-1)?.includes('dhcpclient_wifi')
+            ? at(ups.stopsAt, 'stopped\n')
+            : at(ups.packagesAt, 'package:/x.apk\n')
       return { code: 0, stdout: new TextEncoder().encode(out), stderr: '' }
     }
     const boot = bootAndroid({
@@ -719,6 +727,16 @@ describe('bootAndroid', () => {
         ),
       ),
     )
+    expect(on.at()).toBe(9000)
+  })
+
+  // With two of them the sim may lose its routes for good, and it has no other network.
+  test("ends the image's second DHCP client before Android is up, and asks again until that worked", async () => {
+    const on = machine({ listensAt: 0, stopsAt: 4000, bootsAt: 9000 })
+    await on.boot
+    const asked = on.calls.filter((call) => call.includes('dhcpclient_wifi'))
+    expect(asked).toHaveLength(5)
+    expect(asked[0]).toStartWith(`-s ${SERIAL} shell su 0 sh -c "setprop ctl.stop dhcpclient_wifi;`)
     expect(on.at()).toBe(9000)
   })
 
