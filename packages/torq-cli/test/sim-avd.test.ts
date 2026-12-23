@@ -23,6 +23,7 @@ describe('the device files', () => {
     expect(lines).toContain('hw.ramSize=4096')
     expect(lines).toContain('disk.dataPartition.size=6G')
     expect(lines).toContain('PlayStore.enabled=false')
+    expect(lines.filter((line) => line.startsWith('hw.lcd.vsync'))).toEqual([])
     expect(lines.at(-1)).toBe('')
   })
 

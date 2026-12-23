@@ -18,7 +18,7 @@ import { hostPins, installedPackages, HOST_SDK } from '../../sdk/install'
 import { EMULATOR_VERSION, PINS, type Pins, type SimImage } from '../../sdk/pins'
 import type { SignedPackage, SimResult } from '../../types'
 import { LIMITS, type PackageOrder, type SlotMessage, type StartOrder } from '../protocol'
-import type { Screen } from './screen'
+import { LIVE_ENCODER, type Screen } from './screen'
 
 /** The emulator of a slot has its network namespace to itself, so the port is always the first. */
 export const EMULATOR_PORT = 5554
@@ -33,6 +33,16 @@ const ADB_TIMEOUT_MS = 10_000
  * the emulator from every other program, so it would wait 8 seconds for it in vain at each start.
  */
 const FEATURES_OFF = '-BluetoothEmulation,-WiFiPacketStream'
+/**
+ * How a slot's emulator draws. Without a GPU the emulator has two ways to draw OpenGL: SwiftShader, which it takes by
+ * itself, and Mesa's llvmpipe, which needs about a third of the CPU for the same pictures and leaves the rest to the
+ * app and to the video (docs/designs/sim-host.md, "Drawing"). Only this variable, which Google does not document, makes
+ * `-gpu lavapipe` take llvmpipe for OpenGL too. An emulator that no longer knows it draws with SwiftShader, only slower,
+ * so `scripts/sim-host-proof.ts` looks which one it is.
+ */
+const RENDERER = { gpu: 'lavapipe', variable: 'ANDROID_EMU_LAVAPIPE_GL_MODE_LLVMPIPE=1' }
+/** The live video has 30 pictures a second at most. A screen that draws more only takes CPU from it. */
+const HERTZ = LIVE_ENCODER.maxFps
 /** Android's Bluetooth app, by its name in each image. */
 const BLUETOOTH = ['com.google.android.bluetooth', 'com.android.bluetooth']
 
@@ -53,11 +63,13 @@ export async function hostAvd(
 ): Promise<string[]> {
   const image = await hostImage(sdk, pins)
   if (image === null) return []
-  await writeAvd(env.HOME as string, pins.images[image])
+  await writeAvd(env.HOME as string, pins.images[image], HERTZ)
   const dnsServer = env.SIM_DNS || '1.1.1.1'
   return [
+    '/usr/bin/env',
+    RENDERER.variable,
     join(sdk, 'android', 'emulator', 'emulator'),
-    ...emulatorArgs({ port: EMULATOR_PORT, dnsServer }),
+    ...emulatorArgs({ port: EMULATOR_PORT, dnsServer, gpu: RENDERER.gpu }),
     '-feature',
     FEATURES_OFF,
   ]

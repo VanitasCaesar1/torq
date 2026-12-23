@@ -1044,6 +1044,16 @@ try {
     return rights()
   })
 
+  await proves('H8', 'the emulator draws with llvmpipe, 30 times a second', async () => {
+    await openSession()
+    const ask = (label: string, command: string) => sh(label, adb('shell', command), { cwd: HOST })
+    const draws = /^GLES: .*/m.exec(await ask('what draws', 'dumpsys SurfaceFlinger'))?.[0] ?? 'nothing'
+    const hertz = (await ask('how often the screen is drawn', 'getprop ro.boot.qemu.vsync')).trim()
+    const problems = draws.includes('llvmpipe') ? [] : [`it draws with ${draws.slice(0, 200)}`]
+    if (hertz !== '30') problems.push(`the screen is drawn ${hertz} times a second`)
+    return { got: 'llvmpipe, 30 a second', problems }
+  })
+
   await proves('H3', 'the walls, while a session is open', async () => {
     await openSession()
     return walls(image, applicationId)
@@ -1134,5 +1144,5 @@ if (process.env.GITHUB_STEP_SUMMARY)
   await writeFile(process.env.GITHUB_STEP_SUMMARY, `### sim host, ${FRAMEWORK}\n\n${table}\n`, { flag: 'a' })
 if (failure !== undefined) console.error(failure)
 // A run that stopped early is not a pass.
-const cases = FRAMEWORK === 'react-native' ? 12 : 7
+const cases = FRAMEWORK === 'react-native' ? 13 : 8
 process.exit(failure === undefined && rows.length === cases && rows.every((row) => row.passed) ? 0 : 1)

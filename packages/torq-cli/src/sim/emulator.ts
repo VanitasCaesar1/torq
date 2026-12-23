@@ -327,12 +327,13 @@ export async function stopEmulator(env: Env, id: string, deps: EmulatorDeps = re
 
 // ---- Starting -----------------------------------------------------------------------------------------------------
 
-/** The flags of Torq's emulator, on a machine and in a sim host's slot. */
-export function emulatorArgs({ port, dnsServer }: { port: number; dnsServer?: string }): string[] {
+/** The flags of Torq's emulator, on a machine and in a sim host's slot, which names its own `gpu`. */
+export function emulatorArgs(options: { port: number; dnsServer?: string; gpu?: string }): string[] {
+  const { port, dnsServer, gpu = 'software' } = options
   return [
     ...['-avd', AVD_NAME, '-port', String(port)],
     ...['-no-window', '-no-audio', '-no-boot-anim', '-no-snapshot', '-no-metrics'],
-    ...['-accel', 'on', '-gpu', 'software', '-memory', '4096', '-cores', '2'],
+    ...['-accel', 'on', '-gpu', gpu, '-memory', '4096', '-cores', '2'],
     ...(dnsServer === undefined ? [] : ['-dns-server', dnsServer]),
   ]
 }

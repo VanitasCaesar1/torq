@@ -17,8 +17,11 @@ export function avdIni(avdHome: string, image: Pick<ImagePackage, 'api'>): strin
   ].join('\n')
 }
 
-/** `<avd home>/torq.avd/config.ini`: a 720x1520 phone with no camera and no sound. */
-export function avdConfig(image: Pick<ImagePackage, 'path' | 'tag'>): string {
+/**
+ * `<avd home>/torq.avd/config.ini`: a 720x1520 phone with no camera and no sound. `hertz` is how often its screen is
+ * drawn at most, 60 times a second when left out.
+ */
+export function avdConfig(image: Pick<ImagePackage, 'path' | 'tag'>, hertz?: number): string {
   const settings: Record<string, string> = {
     'avd.ini.encoding': 'UTF-8',
     AvdId: AVD_NAME,
@@ -37,6 +40,7 @@ export function avdConfig(image: Pick<ImagePackage, 'path' | 'tag'>): string {
     'hw.keyboard': 'yes',
     'hw.lcd.density': '320',
     'hw.lcd.height': '1520',
+    ...(hertz === undefined ? {} : { 'hw.lcd.vsync': String(hertz) }),
     'hw.lcd.width': '720',
     'hw.mainKeys': 'no',
     'hw.ramSize': '4096',
@@ -51,10 +55,10 @@ export function avdConfig(image: Pick<ImagePackage, 'path' | 'tag'>): string {
 }
 
 /** Writes both into `<dir>/avd`, which it returns: the value of `ANDROID_AVD_HOME`. */
-export async function writeAvd(dir: string, image: ImagePackage): Promise<string> {
+export async function writeAvd(dir: string, image: ImagePackage, hertz?: number): Promise<string> {
   const home = join(dir, 'avd')
   await mkdir(join(home, `${AVD_NAME}.avd`), { recursive: true })
   await writeFile(join(home, `${AVD_NAME}.ini`), avdIni(home, image))
-  await writeFile(join(home, `${AVD_NAME}.avd`, 'config.ini'), avdConfig(image))
+  await writeFile(join(home, `${AVD_NAME}.avd`, 'config.ini'), avdConfig(image, hertz))
   return home
 }
