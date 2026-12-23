@@ -20,7 +20,7 @@ import { readResultFile } from '../src/sim/result-file'
 import type { SimError, SimResult } from '../src/sim/types'
 import { axml } from './fixtures/artifacts/axml'
 import { rnHermes, rnResource, zipOf } from './fixtures/artifacts/make-fixtures'
-import { fakeRnDeps, installTorqPackage, makeRnApp, RN_ID } from './rn-helpers'
+import { fakeRnDeps, hermesBytes, installTorqPackage, makeRnApp, RN_ID } from './rn-helpers'
 import { FakeSim, type FakeApp } from './sim-fake'
 
 const APP_ID = 'dev-example-app'
@@ -144,7 +144,13 @@ interface Own {
 /** What `--then` ran, with whether the app was still on the sim. */
 const thens: { command: string; env: Record<string, string>; installed: boolean; saved: SimResult }[] = []
 
-async function check(p: Project, on: FakeSim, argv: string[] = [], own?: Own): Promise<Ran> {
+async function check(
+  p: Project,
+  on: FakeSim,
+  argv: string[] = [],
+  own?: Own,
+  maps?: { map: string; hermes: Buffer },
+): Promise<Ran> {
   const out: string[] = []
   const err: string[] = []
   const ctx: Context = {
@@ -170,8 +176,15 @@ async function check(p: Project, on: FakeSim, argv: string[] = [], own?: Own): P
         bundle: async (command) => {
           mkdirSync(join(command.tmp, 'assets/drawable-mdpi'), { recursive: true })
           writeFileSync(join(command.tmp, 'assets/drawable-mdpi/logo.png'), 'a picture')
-          return { code: 'globalThis.__torqClient = {}\n', map: '{}', assetsDir: join(command.tmp, 'assets') }
+          return {
+            code: 'globalThis.__torqClient = {}\n',
+            map: maps?.map ?? '{}',
+            assetsDir: join(command.tmp, 'assets'),
+          }
         },
+        ...(maps === undefined
+          ? {}
+          : { compile: async () => ({ bytecode: hermesBytes(96), map: maps.hermes.toString() }) }),
       }).deps,
       simCheck: {
         adb: () => on.program,
@@ -569,6 +582,36 @@ describe('--also and --then', () => {
     const own: Own = { started: [], env: { ANDROID_HOME: '/opt/android' } }
     await check(await project(), sim(), ['--then', 'true'], own)
     expect(thens[0]!.env).toMatchObject({ ANDROID_HOME: '/opt/android', ANDROID_AVD_HOME: 'theirs' })
+  })
+})
+
+describe('where an error came from', () => {
+  const MAPS = join(import.meta.dir, 'fixtures/maps')
+  const maps = {
+    map: readFileSync(join(MAPS, 'app.map.json'), 'utf8'),
+    hermes: readFileSync(join(MAPS, 'main.hbc.map')),
+  }
+  const inSource = { update: 'throws', error: null, places: '3204.3123' } as const
+
+  test('is a file and a line, also when the app did not write the error to the log', async () => {
+    const p = await project()
+    const { result, code } = await check(p, sim(inSource), [], undefined, maps)
+    expect(code).toBe(2)
+    expect(result.explanation).toBe(
+      'The update threw an error, and Torq went back to the code before it. The error came from src/cart.ts:7:37.',
+    )
+    expect(result.steps.map((step) => step.detail)).toContain('src/cart.ts:7:37, src/index.tsx:5:6')
+    for (const name of ['result.json', 'report.html', 'summary.md'])
+      expect(readFileSync(join(p.root, 'evidence', name), 'utf8')).toContain('src/cart.ts:7:37')
+  })
+
+  test('stays a number without a map, and next to a place that the map does not know', async () => {
+    const p = await project()
+    const none = (await check(p, sim(inSource))).result
+    expect(none.explanation).not.toContain('came from')
+    expect(none.steps.map((step) => step.detail)).toContain('3204.3123')
+    const some = (await check(p, sim({ ...inSource, places: '3204.0' }), [], undefined, maps)).result
+    expect(some.steps.map((step) => step.detail)).toContain('src/cart.ts:7:37, 0')
   })
 })
 

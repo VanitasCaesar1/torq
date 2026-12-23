@@ -33,7 +33,9 @@ export interface FakeApp {
   /** What the update does in the second run of a check, when that differs. */
   updateAgain?: Behaviour
   /** What a JavaScript error of the app says. */
-  error?: string
+  error?: string | null
+  /** The places in its code that the app names with the error. */
+  places?: string
   /** The app as built: `dies` when it opens, `dies_once` only the first time, `silent` never asks, `js_error` runs and reports an error. */
   embedded?: 'ok' | 'dies' | 'dies_once' | 'silent' | 'js_error'
   /** SDK before 0.6.0: the outcome of a run goes out with the next launch. */
@@ -189,8 +191,9 @@ export class FakeSim {
       case 'throws_native':
         // React Native: the process ends itself with SIGKILL and a new one runs the code from before.
         this.later(start, () => {
-          this.logs('E', 'ReactNativeJS', `{ [Error: ${app.error ?? 'no price for the cart'}]`)
-          fail(this.behaviour === 'throws' ? 'js_error@App.js:12:3' : 'js_error')
+          // An error thrown after the app started is not in the log: Torq goes back before React Native writes it.
+          if (app.error !== null) this.logs('E', 'ReactNativeJS', `{ [Error: ${app.error ?? 'no price for the cart'}]`)
+          fail(this.behaviour === 'throws' ? `js_error@${app.places ?? 'App.js:12:3'}` : 'js_error')
           this.pid = null
           this.open()
         })
