@@ -130,7 +130,7 @@ The framework id is the SHA-256 of the compiled NitroUI and React code in your b
 
 If you upgrade NitroUI, or the app starts using an export the store build does not use, no device has the new id. `torq publish` refuses and says a store build is needed. `--force` publishes anyway, but no device receives the release, because the server only offers a release to devices that report the same framework id.
 
-A missing native module is not caught at publish time. The device finds it, never stages the update, and reports `failed` with the reason `incompatible` once.
+A missing native module is not caught at publish time. The device finds it, never stages the update, reports `failed` with the reason `incompatible`, and skips the release for 24 hours before it checks again. While the release stays live, each such device reports it at most once a day.
 
 ### The same bytes as a release devices failed
 
