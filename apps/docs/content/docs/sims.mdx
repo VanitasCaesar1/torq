@@ -1,0 +1,288 @@
+---
+title: Simulators
+description: "Try an update on a real build of your app, on an emulator or a phone, before any user gets it."
+---
+
+`torq sim` tries an update before any user gets it, on a sim: an Android emulator or an Android phone. It works with NitroUI, React Native and Expo apps. It covers Android only.
+
+The commands on this page are written as `torq`. In your app, run them as `bunx torq`.
+
+## Before you start
+
+Set Torq up in your app first: [Getting started](/docs), or [React Native and Expo](/docs/react-native). The check reads `torq.json`, and the app needs what that page sets up in it: Torq's native module, its hook in the Android project, and `<TorqProvider>`. An Expo app also needs `torq deploy` first.
+
+A check needs a [sim build](#the-sim-build), so JDK 17 or later and the Android SDK with `ANDROID_HOME` set, unless you pass one with `--build`. It also needs a sim:
+
+- x86_64 Linux: run `torq sim setup` once. Torq then starts [an emulator of its own](#an-emulator-of-your-own).
+- A Mac or another computer: start an emulator or plug in a phone, and pass its serial from `adb devices`.
+- Neither: use a [sim host](/docs/sim-host), a Linux server of yours.
+
+## Check an update
+
+`torq sim check` runs the update your checkout would publish on a real build of the app, and says whether it is healthy. It publishes nothing: your Torq server is not asked, and your signing keys are not read.
+
+```sh
+torq sim check
+```
+
+The first check, and each one after a change to your native code, also makes a sim build. In an Expo app that runs `expo prebuild --clean`, which deletes and rewrites `android/`, so changes made there by hand are lost. In a NitroUI app it runs `nitro-ui prepare`.
+
+On Linux, after `torq sim setup`, `torq sim check` is the whole command. Anywhere else, name the emulator or phone:
+
+```sh
+torq sim check --serial emulator-5554
+```
+
+With `--serial`, Torq needs `adb`, from `ANDROID_HOME` or your `PATH`, and builds for that device's processor.
+
+It builds the update as `torq publish` does, installs the sim build on the emulator or phone, starts a Torq server on your own machine, and publishes the update there. Then it opens the app, up to four times, until the app says what became of the update. A check of a good update takes about a minute after the builds.
+
+### Results
+
+| Result | What it means | Exit code |
+| --- | --- | --- |
+| `healthy` | The update ran and passed its [health window](/docs/how-it-works). | 0 |
+| `rolled_back` | The update ran, failed, and Torq went back to the code before it. After a crash, a hang or an error while the app loads, Torq runs it a second time and says this only when it fails again. For an error in your code, the result names the file and the line it came from. | 2 |
+| `refused` | This build can't run the update, for example because it lacks native code the update needs. | 2 |
+| `inconclusive` | The check could not decide. The reason says why: a locked phone, a window over the app, a machine that is too slow, an update that fails in one run and not in the next. | 3 |
+| `broken_before_update` | The app as built does not work, so the update can't be judged: it did not stay open in two tries, or a NitroUI app's built-in code threw an error by itself. | 4 |
+| `healthy`, but something you asked for on top failed | An extra try or your `--then` command. | 5 |
+| `needs_store_build` | Only with `--build`: the native code of your checkout differs from that build. Users need a store build. | 10 |
+
+An error, such as a wrong option, exits 1. In a script, only 0 means go on.
+
+A healthy result says that the update starts and passes its health window. It does not say that every screen works, or that your server and keys are set up right. Without `--build` it also does not say whether your users need a new store build first; `torq publish --check` does.
+
+### Options
+
+| Option | What it does |
+| --- | --- |
+| `--serial <id>` | An emulator that already runs, or a phone, as `adb devices` lists it. Without it, Torq starts an emulator of its own. |
+| `--host <name>` | Runs the check on a [sim host](/docs/sim-host). Not with `--serial`, `--then` or `--replace-app`. |
+| `--wait <minutes>` | With `--host`: when the host's sim is taken, asks again for this long. |
+| `--build <dir>` | A sim build you made earlier. The best one is from the commit your users have, because its built-in code is older than the update, as on their phones. Without it, Torq uses the one for your native code or makes it. |
+| `--keep` | Leaves the emulator running with the app on it, so you can look around. `torq sim stop local` ends it. With `--serial`, the sim build stays installed. GitHub Actions refuses it. |
+| `--out <dir>` | Where the [evidence](#what-you-get) goes. The default is `.torq/sim/runs/<id>/`. A folder that an earlier check filled is emptied first; one with files of your own that have the same names is refused. |
+| `--replace-app` | Goes on when the app is installed on that phone and is not a sim build. Its data there is deleted. |
+| `--no-assets` | As for `torq publish`, for NitroUI. |
+| `--also <names>` | [Extra tries](#extra-tries) after a healthy result. |
+| `--then <command>` | A [command of your own](#your-own-command) after a healthy result. |
+| `--no-video` | Takes no video of the check. |
+| `--json` | Prints the result as JSON on standard output. `result`, `exitCode` and `reason` say how it went. An error prints `{"v":1,"error":{"message":"…"}}`. A command line that Torq can't read, such as one with an unknown option, prints plain text on standard error instead. |
+
+### What you get
+
+Every check fills one folder. Open `report.html` first: it is one file that works offline, so you can send it to someone. Pictures and video over 40 MB together are not all inside it; send the folder then.
+
+| File | What is in it |
+| --- | --- |
+| `report.html` | The result, the video, the screenshots, what happened when, and the app's last log lines. |
+| `summary.md` | The same in Markdown. In GitHub Actions it is also added to the job summary. |
+| `video.mp4` | The screen during the whole check. When the screen turns, a second file starts. |
+| `shots/` | Screenshots: the app as built, then with the update, or after Torq went back. |
+| `app.log`, `crash.txt` | The app's own log lines, and Android's crash record if there is one. |
+| `emulator.log` | The emulator's own log, only when the one Torq started died. |
+| `result.json` | What `--json` prints. |
+
+These stay on your machine. Torq masks tokens in the log, but a video can't be masked, so use a test account.
+
+### Extra tries
+
+`--also` tries more than the start, with commas between the names:
+
+```sh
+torq sim check --also safety-net,looks,offline
+```
+
+| Name | What it does |
+| --- | --- |
+| `safety-net` | Publishes the same update again, broken on purpose, on the local server. The app must go back to the good one by itself. |
+| `looks` | Opens the app in dark mode, with large text and in landscape, and takes a screenshot of each. |
+| `offline` | Opens the app without a network. |
+
+A failed one leaves the result `healthy` and makes the exit code 5. `looks` and `offline` change settings of the whole device, so they run on emulators only. Torq puts the settings back.
+
+### Your own command
+
+`--then` runs a command after a healthy result, while the app is still open. Use it for your own UI tests:
+
+```sh
+torq sim check --then "maestro test flows/"
+```
+
+The command gets `ANDROID_SERIAL` and `TORQ_SIM_RESULT`, the path of `result.json`, and none of your other `TORQ_` variables. When it fails, the check exits with 5. While it runs, `then.exitCode` in that file is `null` and `torq publish --require-check` refuses the file, so a check that is stopped half way lets nothing through.
+
+### On a phone
+
+Turn on USB debugging, unlock the phone and pass its serial. The app gets every permission it asks for, and the screen stays on during the check. When the check ends, Torq removes the sim build (unless you pass `--keep`) and puts the setting back. If you stop a check yourself, the next check on that phone puts the setting back. The sim build stays until you check the same app again or remove it yourself. Only one check at a time can use a phone or a running emulator.
+
+## An emulator of your own
+
+On x86_64 Linux, Torq can download Google's Android emulator and run it for you. On macOS it does not start one: use an emulator that is already running, or a phone.
+
+`setup` does not install the Android SDK that the build needs: that one is in `ANDROID_HOME`.
+
+```sh
+torq sim doctor
+torq sim setup
+```
+
+### What the machine needs
+
+`torq sim doctor` checks each of these, says how to fix what is missing, and exits 0 when a sim can run and 1 when not.
+
+- x86_64 Linux with glibc (not Alpine) and `/dev/kvm`, which your user may read and write.
+- 4 CPUs and 8 GB of memory.
+- 12 GB of free disk before the emulator is installed, 8 GB after.
+- `unzip`. After `torq sim setup` the doctor also names any shared library the emulator needs and your system lacks, with the package to install.
+
+A virtual server without nested virtualization can't run a sim. Hetzner Cloud and Hostinger VPS plans are like this. Use a bare-metal server, a virtual one with nested virtualization (such as AWS C8i or M8i), a GitHub Linux runner or a phone.
+
+### Setup
+
+`torq sim setup` runs the doctor first, and downloads nothing to a machine that can't run a sim. Then it shows Google's Android SDK licence and asks. In CI, where no one can answer, pass `--accept-android-licenses`.
+
+It downloads the emulator, platform-tools and one Android image (API 35) from Google into `~/.torq/sim/sdk/`, checking each against a hash fixed in this version of Torq. A second run downloads nothing.
+
+| Option | What it does |
+| --- | --- |
+| `--image google_apis` | The default: Android with Google Play services. 1.7 GB to download, 3.8 GB on disk. |
+| `--image plain` | Android without them. 0.8 GB to download, 1.8 GB on disk. |
+| `--accept-android-licenses` | Accepts Google's Android SDK licence without asking. |
+
+The emulator and platform-tools add about 0.4 GB to the download and 0.8 GB on disk.
+
+### In GitHub Actions
+
+A workflow that checks each pull request on a Linux runner. The second step lets the runner's user open `/dev/kvm`.
+
+```yaml
+name: Sim check
+on: pull_request
+jobs:
+  sim-check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: bun install
+      - run: bunx torq sim setup --accept-android-licenses
+      - run: bunx torq sim check --out sim-check
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sim-check
+          path: sim-check
+```
+
+### Running emulators
+
+Each emulator Torq starts has no window or sound, a port of its own and an empty data folder. A run that is killed leaves its emulator behind; the next run stops it and removes its files.
+
+```sh
+torq sim list
+torq sim stop emulator-5554
+```
+
+`torq sim list` shows the emulators Torq runs on this machine, and the sessions on the [sim hosts](/docs/sim-host) your checkout knows. `torq sim stop <serial>` stops an emulator, `torq sim stop local` stops every one that `--keep` left, and `torq sim stop <host>/<id>` ends a session.
+
+## Publish only what passed
+
+Give `torq publish` the result of a check, and it publishes only when that check passed and was of the update it is about to publish.
+
+```sh
+torq sim check --serial emulator-5554 --out .torq/sim/check
+torq publish --platform android --require-check .torq/sim/check/result.json
+```
+
+The check must be healthy with exit code 0, and its app id, JavaScript, assets and [framework id](/docs/react-native#the-fingerprint) must be those of the Android update being published. Otherwise Torq names each difference and publishes nothing. It builds the Android update first and compares it before it reads your signing key or asks your server anything.
+
+| With | What happens |
+| --- | --- |
+| `--platform all` | Android is checked. Torq says that iOS was not, and publishes both. |
+| `--platform ios` | Refused: a check covers Android only. |
+| `--force` | It does not pass the check. To publish unchecked, leave `--require-check` out. |
+| `--check`, `--dry-run` | An error: neither publishes. |
+| `--no-assets` | Works, when the check had it too. |
+| `--stopped`, `--rollout`, `--ramp` | As without it. |
+
+This guards against mistakes, such as a change made after the check. It is not a security control: whoever can publish can also edit the file.
+
+## The sim build
+
+A sim build is a Release build of your Android app made for testing. It is your app with a few Torq settings swapped, so an update can be tried on it without a server and without your signing keys.
+
+```sh
+torq sim build
+```
+
+It needs what `torq build` needs for Android: JDK 17 or later, and the Android SDK with `ANDROID_HOME` or `ANDROID_SDK_ROOT` set. Like `torq build`, it first prepares the native project (`expo prebuild --clean` for Expo, `nitro-ui prepare` for NitroUI), then runs `./gradlew :app:assembleRelease`.
+
+### What is different in it
+
+| Setting | Value in a sim build |
+| --- | --- |
+| Update server | `http://127.0.0.1:47187` |
+| Channel | `torq-sim` |
+| Public key | a new key made for this build |
+| [Signed answers](/docs/cli-reference#signed-answers) | off |
+| Plain HTTP | allowed to `127.0.0.1` |
+
+The app id, application id and version stay the same, and so does the framework id: an update that runs on your store build runs on the sim build. Torq adds these settings from a temporary folder and edits no tracked file itself. But `expo prebuild --clean` deletes and rewrites `android/`, so changes made there by hand are lost.
+
+If your app has its own network security config, the sim build gets a copy of it with one rule added for `127.0.0.1`. The file must be at `android/app/src/main/res/xml/<name>.xml`.
+
+### Options
+
+| Option | What it does |
+| --- | --- |
+| `--abi x86_64\|arm64-v8a` | The processor to build for. `x86_64` (the default) is for emulators on most computers. Use `arm64-v8a` for a phone, or an emulator on Apple silicon. |
+| `--out <dir>` | Also copies the build to `<dir>`. |
+| `--key-only` | Prints `<framework id>-<abi>` and builds nothing. CI can use it as a cache key. |
+
+### A build of what your users have
+
+Build it from the released commit, then check your update against it. Only this can answer `needs_store_build`.
+
+```sh
+git checkout <released commit> && bun install
+torq sim build --out ../released-sim
+git checkout - && bun install
+torq sim check --build ../released-sim
+```
+
+`torq-cli` 0.6.2 and older have no `torq sim`. When the released commit has one of those, make the build there with a newer one: `bunx torq-cli@latest sim build --out ../released-sim`.
+
+On any computer but x86_64 Linux, add `--serial` to the check. For a phone or an emulator on Apple silicon, also add `--abi arm64-v8a` to the build. The folder holds a private key, so keep it out of git.
+
+### Where it is kept
+
+The build is in `.torq/sim/builds/<start of the framework id>-<abi>/`:
+
+- `app.apk`, the app.
+- `sim.json`, what is in it, and the private key that signs updates for it.
+
+Native builds are slow, so the next run uses this one when your native code has not changed, and says so.
+
+The key in `sim.json` can sign updates for this sim build only. Keep it out of git, like the rest of `.torq/`.
+
+### Signing the APK
+
+Torq signs the APK with the first of these it finds:
+
+1. The keystore named by `sim.keystore` and `sim.alias` in `torq.json`. Put its passwords in `TORQ_SIM_STORE_PASSWORD` and `TORQ_SIM_KEY_PASSWORD`.
+2. `android/app/debug.keystore`.
+3. A new key made with `keytool`.
+
+It never reads your upload key.
+
+### It is not for users
+
+A sim build trusts a throwaway key and asks your own machine for updates. `torq binaries register`, `torq submit upload` and `torq build` refuse one.

@@ -139,7 +139,7 @@ function machine(): Machine {
   return state
 }
 
-const env = () => ({ HOME: home, PATH: '/usr/bin', TORQ_ADMIN_TOKEN: 'secret', TORQ_EXPERIMENTAL_SIM: '1' })
+const env = () => ({ HOME: home, PATH: '/usr/bin', TORQ_ADMIN_TOKEN: 'secret' })
 const start = (on: Machine, options: Partial<StartOptions> = {}) => startEmulator({ env: env(), ...options }, on.deps)
 
 const records = (): EmulatorRecord[] => {

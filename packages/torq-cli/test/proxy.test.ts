@@ -56,10 +56,7 @@ Bun.serve({
   const run = (argv: string[]) => {
     const child = Bun.spawn([process.execPath, join(import.meta.dir, '../src/bin.ts'), ...argv], {
       cwd: root,
-      env: {
-        ...{ TORQ_EXPERIMENTAL_SIM: '1', PATH: `${bin}:${process.env.PATH}`, HOME: root },
-        ...{ http_proxy: address, HTTP_PROXY: address, NO_PROXY: 'x' },
-      },
+      env: { PATH: `${bin}:${process.env.PATH}`, HOME: root, http_proxy: address, HTTP_PROXY: address, NO_PROXY: 'x' },
       stdout: 'pipe',
       stderr: 'pipe',
     })

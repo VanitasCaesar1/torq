@@ -1156,7 +1156,7 @@ describe('torq sim-host', () => {
     const listed = await torq(root, ['sim-host', 'list'])
     expect(listed.out).toBe('vps  me@vps, folder torq')
     const removed = await torq(root, ['sim-host', 'remove', 'vps'])
-    expect(removed.out).toContain('me@laptop still works on the host')
+    expect(removed.out).toContain('Unless you revoked it, its token me@laptop still works on the host')
     // The line works without the checkout's knowledge of the host.
     expect(removed.out).toContain(
       `To revoke it: ssh me@vps 'cd -- '\\''torq'\\'' && docker compose exec -T gate torq-sim token --revoke '\\''me@laptop'\\'''`,

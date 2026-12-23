@@ -555,7 +555,9 @@ async function watchLink(
   id: string,
 ): Promise<string | null> {
   if (host.ssh !== undefined) {
-    ctx.err('Others can watch only on a host with an address: `torq sim-host init --domain <name>` or `--origin <url>`')
+    ctx.err(
+      'Others can watch only on a host saved with its address: `torq sim-host add web https://…`. A host gets one with `torq sim-host init --domain <name>` or `--origin <url>`',
+    )
     return null
   }
   try {

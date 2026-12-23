@@ -276,7 +276,7 @@ describe('the commands', () => {
       install: { ...realInstallDeps, pins: host.pins },
     }
   }
-  const setup = (args: string[]) => parseCommand(['sim', 'setup', ...args], { experimental: true }) as ParsedCommand
+  const setup = (args: string[]) => parseCommand(['sim', 'setup', ...args]) as ParsedCommand
   const none = { emulator: false, platformTools: false, images: [] }
 
   test('doctor exits 0 when a sim can run and 1 when not', async () => {
@@ -353,15 +353,11 @@ describe('the commands', () => {
     await expect(simSetup(ctx, setup(['--image', 'play']), deps({}))).rejects.toThrow('google_apis or plain')
   })
 
-  test('both are part of the hidden sim group', async () => {
+  test('both are part of the sim group', async () => {
     const lines: string[] = []
     const { ctx } = makeContext(home, { HOME: home })
-    const run = (argv: string[], env: Record<string, string>) =>
-      runCli(argv, { ...ctx, env: { HOME: home, ...env }, out: (line) => lines.push(line), err: () => {} })
 
-    expect(await run(['sim', 'doctor'], {})).toBe(1)
-    expect(lines).toEqual([])
-    expect(await run(['sim', 'setup', '--help'], { TORQ_EXPERIMENTAL_SIM: '1' })).toBe(0)
+    expect(await runCli(['sim', 'setup', '--help'], { ...ctx, out: (line) => lines.push(line) })).toBe(0)
     expect(lines.join('\n')).toContain('--accept-android-licenses')
     expect(commandHelp('sim')).toContain('doctor')
   })

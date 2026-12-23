@@ -138,7 +138,7 @@ export async function simShare(ctx: Context, parsed: ParsedCommand, deps: HostDe
     const other = [...(await readHosts(root))].find(([, one]) => one.url !== undefined)?.[0]
     throw new CliError(
       other === undefined
-        ? `${name} has no address that others can open. Set one with \`torq sim-host init --domain <name>\` or \`--origin <url>\`, then \`torq sim-host add ${name} https://…\``
+        ? `${name} has no address that others can open. Set one with \`torq sim-host init --domain <name>\` or \`--origin <url>\`, make a token with \`torq sim-host token ${name}\`, and save the address under another name: \`torq sim-host add web https://…\``
         : `${name} is reached over SSH, so nobody else can open a link of it. If ${other} is the same server, share it as \`${other}/${id}\``,
     )
   }
