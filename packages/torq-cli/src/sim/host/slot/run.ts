@@ -45,6 +45,12 @@ const RENDERER = { gpu: 'lavapipe', variable: 'ANDROID_EMU_LAVAPIPE_GL_MODE_LLVM
 const HERTZ = LIVE_ENCODER.maxFps
 /** Android's Bluetooth app, by its name in each image. */
 const BLUETOOTH = ['com.google.android.bluetooth', 'com.android.bluetooth']
+/**
+ * Ends the DHCP client that Google's images run on the Wi-Fi beside Android's own, and says `stopped` when it is gone.
+ * When it is the first to get an address, Android sets that address anew a moment later, and the kernel then drops the
+ * routes that Android may have made by then. A slot has no other network, so the sim stays without internet.
+ */
+const STOP_DHCP = 'su 0 sh -c "setprop ctl.stop dhcpclient_wifi; getprop init.svc.dhcpclient_wifi"'
 
 /** The image in the SDK folder, or null while the folder lacks a package. */
 export async function hostImage(sdk: string = HOST_SDK, pins: Pins = PINS): Promise<SimImage | null> {
@@ -105,8 +111,11 @@ export async function bootAndroid(deps: {
   // Without the hardware Android's Bluetooth app crashes at every start, and the window about it covers the app.
   // Turning Bluetooth off is too late, since the app has started by then. So the app goes, before Android is up.
   let quiet = false
+  // Before the Wi-Fi is up, which is some seconds after Android is.
+  let alone = false
   for (;;) {
     const answers = (await ask('pm', 'path', 'android')).includes('package:')
+    if (!alone) alone = (await ask(STOP_DHCP)) === 'stopped'
     for (const app of answers && !quiet ? BLUETOOTH : [])
       if ((await ask('pm', 'disable-user', '--user', '0', app)).includes('disabled-user')) quiet = true
     if (answers && (await ask('getprop', 'sys.boot_completed')) === '1') return
