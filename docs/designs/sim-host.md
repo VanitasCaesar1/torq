@@ -935,8 +935,10 @@ For each request the gate:
     session `torq-<id>` under any tenant or none, and passes them on as bytes, because they are lines of JSON;
     `/rpc/checked` is
     `/rpc` with a check of versions first, and all that follows holds for both. agent-device's own headers
-    (`x-agent-device-*`) pass in both directions, except its token: the client sends that twice, as `Authorization`
-    and as `x-agent-device-token`, and the gate removes both and puts the slot's secret there;
+    (`x-agent-device-*`) pass in both directions, except two. The token: the client sends that twice, as
+    `Authorization` and as `x-agent-device-token`, and the gate removes both and puts the slot's secret there. And the
+    tenant, which passes only with a request for a file: the daemon gives a screenshot to the tenant whose command made
+    it and to no other, and on a command this header would ask for the lease;
 3.  answers `/health` itself, in the form of the pinned version and as reachable, while the session has not ended. The
     client asks for it before every first command, and would otherwise report a lost connection where it should read
     why it was refused. A command that comes while the daemon is starting waits for it, 10 seconds at most;

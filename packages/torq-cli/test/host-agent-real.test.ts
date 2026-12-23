@@ -1,7 +1,7 @@
 // What `torq sim agent` prints, against agent-device's real daemon: the command line, its MCP server and its JavaScript
 // client, through a whole gate and the slot's own agent and proxy. Only `adb` is a script.
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
 import { createAgentDeviceClient } from 'agent-device'
@@ -24,6 +24,9 @@ const why = tooOld ? `skipped: it needs Node 22.12 or later, and here is ${versi
 
 const XML = `<?xml version="1.0"?><hierarchy rotation="0"><node index="0" text="Tapped 0" resource-id="" class="android.widget.Button" package="${APP}" content-desc="" clickable="true" enabled="true" bounds="[100,200][500,400]" /></hierarchy>`
 
+/** One pixel. */
+const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+
 /** Answers what the daemon asks of a sim with one app, whose screen has one button. */
 const ADB = `#!/bin/sh
 case "$*" in
@@ -34,6 +37,7 @@ case "$*" in
     echo "INSTRUMENTATION_RESULT: agentDeviceProtocol=android-snapshot-helper-v1"
     echo "INSTRUMENTATION_RESULT: ok=true"
     echo "INSTRUMENTATION_CODE: -1" ;;
+  *screencap*) cat "\${0%/*}/screen.png" ;;
   *devices*) printf 'List of devices attached\\nemulator-5554\\tdevice product:sdk model:sdk device:emu transport_id:1\\n' ;;
   *version*) echo 'Android Debug Bridge version 1.0.41' ;;
   *get-state*) echo device ;;
@@ -70,6 +74,7 @@ describe.skipIf(tooOld)(`agent-device's real daemon (${why})`, () => {
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), 'torq-agent-real-'))
     writeFileSync(join(dir, 'adb'), ADB, { mode: 0o755 })
+    writeFileSync(join(dir, 'screen.png'), Buffer.from(PNG, 'base64'))
     const slot = fakeSlot()
     agent = new SlotAgent({
       startDaemon: daemonStarter({
@@ -142,6 +147,11 @@ describe.skipIf(tooOld)(`agent-device's real daemon (${why})`, () => {
       last = ran.out
     }
     expect(last).toContain('Tapped 0')
+
+    // The command line fetches the file that the daemon left, and names its tenant to get it.
+    const shot = await run(first, ['screenshot', 'shot.png'])
+    expect([shot.code, shot.out]).toEqual([0, expect.stringContaining('shot.png')])
+    expect(readFileSync(join(dir, 'shot.png')).subarray(1, 4).toString()).toBe('PNG')
 
     const failed = await run(first, ['press', '@e99'])
     expect(failed.code).toBe(1)
