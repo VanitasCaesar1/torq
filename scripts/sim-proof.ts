@@ -14,10 +14,15 @@
  * and `results.json`. Each run makes the app anew.
  */
 import { existsSync } from 'node:fs'
-import { mkdir, readdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
+import { realBuildDeps } from '../packages/torq-cli/src/bundle/build'
+import { realRnBuildDeps } from '../packages/torq-cli/src/bundle/rn/build'
+import { detectFramework, readTorqConfig } from '../packages/torq-cli/src/config'
+import type { SimBuildInfo } from '../packages/torq-cli/src/sim/build'
+import { makeSignedPackage } from '../packages/torq-cli/src/sim/package'
 import type { SimResult } from '../packages/torq-cli/src/sim/types'
 import { createProofApp, edit, type ProofCode, type ProofFramework } from './lib/proof-app'
 
@@ -409,12 +414,81 @@ async function guard(): Promise<void> {
   await writeFile(join(RESULTS, 'results.json'), `${JSON.stringify(rows, null, 2)}\n`)
 }
 
+/**
+ * How long an update takes to build with its source map and without, and that its bytecode is the same either way. Two
+ * updates of the same code differ in their release ids, and that alone moves the size by 4 bytes, so the bytecode is
+ * compared by compiling one update's code again.
+ */
+async function mapCost(): Promise<void> {
+  const started = Date.now()
+  await app.write(ok)
+  const input = {
+    root: app.root,
+    config: await readTorqConfig(app.root),
+    ...detectFramework(app.root),
+    build: JSON.parse(await readFile(join(buildDir, 'sim.json'), 'utf8')) as SimBuildInfo,
+  }
+  let again: (sourceMap: boolean) => Promise<{ bytecode: Uint8Array<ArrayBuffer> }> = () =>
+    Promise.reject(new Error('no update'))
+  const deps = {
+    build: {
+      ...realBuildDeps,
+      compile: (...[nitro, code, options]: Parameters<typeof realBuildDeps.compile>) => {
+        again = (sourceMap) => realBuildDeps.compile(nitro, code, { ...options, sourceMap })
+        return again(options.sourceMap)
+      },
+    },
+    rnBuild: {
+      ...realRnBuildDeps,
+      compile: (...[hermesc, code, options]: Parameters<typeof realRnBuildDeps.compile>) => {
+        again = (sourceMap) => realRnBuildDeps.compile(hermesc, code, { ...options, sourceMap })
+        return again(options.sourceMap)
+      },
+    },
+  }
+  const make = async (sourceMap: boolean) => {
+    const at = performance.now()
+    const made = await makeSignedPackage({ ...input, sourceMap }, deps)
+    return { ms: Math.round(performance.now() - at), size: made.bytecode.length, code: made.codeSha256, map: made.sourceMap?.length } // prettier-ignore
+  }
+  // The bundler keeps what it has read, so the first one does not count.
+  await make(true)
+  const pairs = []
+  for (let n = 0; n < 5; n++) pairs.push({ with: await make(true), without: await make(false) })
+  const middle = (all: number[]): number => all.toSorted((a, b) => a - b)[Math.floor(all.length / 2)] as number
+  const all = pairs.flatMap((pair) => [pair.with, pair.without])
+  const [withMap, without] = [middle(pairs.map((p) => p.with.ms)), middle(pairs.map((p) => p.without.ms))]
+  const [one, other] = [(await again(true)).bytecode, (await again(false)).bytecode]
+  const same = one.length > 0 && Buffer.compare(one, other) === 0
+  const good =
+    same &&
+    new Set(all.map((made) => made.code)).size === 1 &&
+    pairs.every((pair) => (pair.with.map ?? 0) > 0 && pair.without.map === undefined)
+  console.log(JSON.stringify(pairs))
+  const got = `${withMap} ms with, ${without} ms without (middle of 5), ${one.length} bytes of bytecode ${same ? 'that are the same' : `against ${other.length}, not the same`}, map ${pairs[0]?.with.map} bytes`
+  rows.push({
+    id: 'M1',
+    what: 'builds the update with and without its source map',
+    want: 'the same bytecode',
+    got,
+    right: good,
+    passed: good,
+    seconds: Math.round((Date.now() - started) / 1000),
+    timings: null,
+  })
+  console.log(`${good ? 'ok  ' : 'WRONG'} M1: ${got}`)
+  await writeFile(join(RESULTS, 'results.json'), `${JSON.stringify(rows, null, 2)}\n`)
+}
+
 try {
   for (const one of plan) for (let n = 1; n <= one.times; n++) await check(one, n)
 } finally {
   await stopOwn()
 }
-if (values.cases === undefined) await guard()
+if (values.cases === undefined) {
+  await guard()
+  await mapCost()
+}
 const left = (await running()).filter((name) => !before.includes(name))
 if (left.length > 0) throw new Error(`torq sim stop left ${left.join(', ')}`)
 
