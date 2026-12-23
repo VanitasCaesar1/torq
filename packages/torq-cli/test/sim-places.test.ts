@@ -62,6 +62,25 @@ test("an error of the app's own class came from the line that threw it, not from
   expect(named('10.20', {}, map).explanation).toBe('It threw. The error came from src/errors.ts:1:1.')
 })
 
+test("an error class's constructor that hermesc put into the code that throws does not hide the throw", () => {
+  // 10 is the call of `super` and 20 the line after it, 30 the throw, and 40 another function's throw.
+  const mappings = 'UAEI,UACA,UCFA,UACA'
+  const inlined = (starts: number[]) =>
+    Bun.gzipSync(
+      JSON.stringify({
+        ...{ version: 3, sources: ['src/errors.ts', 'src/api.ts'], names: [], mappings },
+        x_hermes_function_offsets: { 0: starts },
+      }),
+    )
+  const errors = ['export class NotFound extends Error {', '  constructor() {', '    super()', '    this.code = 4']
+  writeFileSync(join(root, 'src/errors.ts'), `${errors.join('\n')}\n`)
+  writeFileSync(join(root, 'src/api.ts'), '//\n    throw new NotFound()\n    throw new Other()\n')
+  expect(named('10', {}, inlined([0, 40])).explanation).toBe('It threw. The error came from src/api.ts:2:5.')
+  // The constructor's own function has no throw, so the next place of the stack is the one.
+  expect(named('10.40', {}, inlined([0, 30])).explanation).toBe('It threw. The error came from src/api.ts:3:5.')
+  expect(named('10', {}, inlined([0, 30])).explanation).toBe('It threw. The error came from src/errors.ts:3:5.')
+})
+
 test("a file outside the app's folder has no path of this machine", () => {
   const result = named('10.20', {}, mapOf(join(work, 'node_modules/pay/index.js'), join(work, 'packages/ui/index.ts')))
   expect(result.explanation).toBe('It threw. The error came from ../../packages/ui/index.ts:1:1.')

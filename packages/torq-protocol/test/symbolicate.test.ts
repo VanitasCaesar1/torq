@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { parseStack, symbolicate, type ComposedMap } from '../src/symbolicate'
+import { parseStack, positionsAfter, symbolicate, type ComposedMap } from '../src/symbolicate'
 import composed from './fixtures/symbolicate/composed.map.json'
 import expected from './fixtures/symbolicate/expected.json'
 import vectors from './vectors/stacks.json'
@@ -62,6 +62,16 @@ describe('lookup', () => {
       { source: 'a.ts', line: 1, column: 1 },
       { source: 'a.ts', line: 1, column: 1 },
     ])
+  })
+
+  test('the positions after an offset end with its function', () => {
+    const tiny: ComposedMap = {
+      ...{ version: 3, sources: ['a.ts'], names: [], mappings: 'AAAA,KACA,KACA,KACA' },
+      x_hermes_function_offsets: { 0: [0, 15] },
+    }
+    expect(positionsAfter(tiny, 2).map(({ line }) => line)).toEqual([2, 3])
+    expect(positionsAfter(tiny, 12)).toEqual([])
+    expect(positionsAfter({ ...tiny, x_hermes_function_offsets: undefined }, 2)).toEqual([])
   })
 
   test('an offset before the first mapping, or with no source, gives null', () => {
