@@ -1479,6 +1479,17 @@ export async function settle(page: Page): Promise<void> {
   await page.waitForTimeout(250)
 }
 
+/**
+ * Waits until nothing fades or moves any more, except what never ends. The first page of a browser that has just started
+ * draws so slowly that a fixed wait ends in the middle of a dialog's fade, where axe finds too little contrast.
+ */
+const still = (page: Page) =>
+  page.waitForFunction(() =>
+    document.getAnimations().every((one) => {
+      return one.playState !== 'running' || one.effect?.getComputedTiming().endTime === Infinity
+    }),
+  )
+
 export async function open(page: Page, screen: Screen): Promise<void> {
   const context = page.context()
   await fixClock(context)
@@ -1494,4 +1505,5 @@ export async function open(page: Page, screen: Screen): Promise<void> {
     await settle(page)
   }
   await screen.after?.(page)
+  await still(page)
 }

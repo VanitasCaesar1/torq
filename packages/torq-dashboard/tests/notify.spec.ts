@@ -278,6 +278,7 @@ test.describe('with notifications on', () => {
     await expect(layer(page)).toContainText('3 recipients get this now.')
     // Cancel sends nothing.
     await layer(page).getByRole('button', { name: 'Cancel' }).click()
+    await expect(layer(page)).toHaveCount(0)
     expect(writes(api)).toEqual([])
 
     await page.locator('[data-action="send"]').click()
