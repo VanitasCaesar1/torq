@@ -258,21 +258,21 @@ Tries an update on a real Android build, on an emulator or a phone. Android only
 - `--abi <abi>`: `x86_64` (the default, for an emulator) or `arm64-v8a` (for a phone).
 - `--out <dir>`: also put `app.apk` and `sim.json` in `<dir>`.
 - `--key-only`: print the build's cache key, `<framework id>-<abi>`, and build nothing.
-- `torq.json` may name a keystore, `"sim": { "keystore": "...", "alias": "..." }`, with its passwords in `TORQ_SIM_STORE_PASSWORD` and `TORQ_SIM_KEY_PASSWORD`. Else the project's debug keystore signs it. The upload key is never used.
+- `torq.json` may name a keystore, `"sim": { "keystore": "...", "alias": "..." }`, with its passwords in `TORQ_SIM_STORE_PASSWORD` and `TORQ_SIM_KEY_PASSWORD`. Else the project's `android/app/debug.keystore` signs it, or a key made for the build when there is none. The upload key is never used.
 
 `check` builds the update as `torq publish` does, puts a sim build on the emulator or phone, publishes the update on a server of its own, and opens the app until the app says what became of it. Your Torq server is not asked and nothing is published there.
 
 - `--serial <id>`: an emulator that runs or a phone, as `adb devices` lists it. Without it, Torq starts an emulator of its own and stops it at the end.
 - `--host <name>`: run it on a sim host that `torq sim-host add` saved. The update is built and signed here, and the signing key stays here. Not with `--serial`, `--then` or `--replace-app`, and not in GitHub Actions.
 - `--build <dir>`: a sim build made earlier, for example from the commit users have. Without it, one is made or reused.
-- `--keep`: leave the emulator running with the app on it. `torq sim stop local` ends it. With `--serial`, the sim build stays installed. On a host, the sim stays open until `torq sim stop <host>/<id>`.
+- `--keep`: leave the emulator running with the app on it. `torq sim stop local` ends it. With `--serial`, the sim build stays installed. On a host, the session stays open. `torq sim stop <host>/<id>` ends it, and so do your next check with the same token, 30 minutes without use, and 2 hours in all. See [Sessions and their files](/docs/sim-host#sessions-and-their-files).
 - `--wait <minutes>`: with `--host`, when the sim is taken, ask again every 10 seconds for this long.
 - `--out <dir>`: where the result and the screenshots go. The default is `.torq/sim/runs/<id>`.
 - `--replace-app`: go on when the app is installed and is not a sim build. Its data on that phone is lost.
 - `--no-assets`: as for `torq publish`, for NitroUI.
 - `--also <names>`: after a healthy result also try, with commas between them: `safety-net` (a broken update, which the app must leave by itself), `looks` (dark mode, large text, landscape) and `offline`. The last two are for emulators only.
 - `--then <command>`: after a healthy result, run this command while the app is open, with `ANDROID_SERIAL` and `TORQ_SIM_RESULT` set. When it fails, the check exits with 5.
-- `--no-video`: take no video.
+- `--no-video`: take no video of the check. With `--host` and `--keep`, the host still records what happens after the result.
 - `--json`: print the result as JSON.
 
 Exit codes of `check`: 0 healthy, 2 rolled back or refused, 3 no answer, 4 the app was broken before the update, 5 healthy but something asked for on top failed, 10 needs a store build, 1 an error. Only 0 means go on. See [Results](/docs/sims#results).
@@ -284,7 +284,7 @@ Exit codes of `check`: 0 healthy, 2 rolled back or refused, 3 no answer, 4 the a
 
 `doctor` says whether this machine can run a sim and how to fix what stops it. It exits 0 when a sim can run and 1 when not. `--host <name>` looks at a sim host instead.
 
-`list` lists the emulators on this machine, and the sessions on the hosts this checkout knows.
+`list` lists the emulators on this machine, the sessions that have not ended on the hosts this checkout knows, and the SSH tunnels that stay open.
 
 `stop` stops an emulator that Torq started, or ends a session on a sim host. `<serial>` is one that `torq sim list` shows, and `local` stops every one that `check --keep` left. An emulator that was started in a container or sandbox sharing your home folder shows in the list too, but only a `torq sim stop` in there can stop it.
 
@@ -300,7 +300,7 @@ Exit codes of `check`: 0 healthy, 2 rolled back or refused, 3 no answer, 4 the a
 - `--wait <minutes>`: with `--host`, when the sim is taken, ask again every 10 seconds for this long.
 - `--print`: print the link and open no browser. It works once, within 10 minutes, and on a phone only when the host was saved by its `https` address.
 
-`share` prints a link with which others can watch a session. They see the screen, what happened and the result. They can't use the sim or read its log.
+`share` prints a link with which others can watch a session. They see the screen, what happened and the result. They can't use the sim or read its log. It needs a host saved by its `https` address. Over SSH only `--revoke` works.
 
 - `--for <time>`: such as `30m` or `2h`, 24h at most. Without it, the link lasts until the session ends.
 - `--revoke`: end every link that watches this session, and the pages opened with them.

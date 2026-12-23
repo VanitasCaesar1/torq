@@ -87,7 +87,11 @@ torq sim doctor --host vps
 
 ### Over SSH
 
-This is the default. The host listens on `127.0.0.1:7788` on the server only, so it has no open port. Each command opens an SSH tunnel with your own `ssh` and its configuration, and closes it at the end. Whatever `ssh` asks, such as a passphrase, it asks on your terminal. Torq holds the local port itself, and `ssh` forwards to a socket that only your account can open. It turns connection sharing off for its own `ssh`, so a `ControlMaster` connection is not reused. A `LocalForward` in your configuration may print that its port is in use; the tunnel works all the same.
+This is the default. The host listens on `127.0.0.1:7788` on the server only, so it has no open port. Each command opens an SSH tunnel with your own `ssh` and its configuration, and closes it at the end. Whatever `ssh` asks, such as a passphrase, it asks on your terminal.
+
+`torq sim open`, `torq sim agent` and `torq sim check --keep` also start a second tunnel, which stays in the background until the session ends. It can't ask you anything, so `ssh` must be able to sign in without a question: use a key, and if it has a passphrase, run `ssh-add` first.
+
+Torq holds the local port itself, and `ssh` forwards to a socket that only your account can open. It turns connection sharing off for its own `ssh`, so a `ControlMaster` connection is not reused. A `LocalForward` in your configuration may print that its port is in use; the tunnel works all the same.
 
 If Torq says that no gate answered (the gate is the container on the server that Torq talks to), check that `docker compose up -d` ran on the server, and that its SSH server allows forwarding (`AllowTcpForwarding` in `sshd_config`). Proxy settings such as `http_proxy` do not apply to the tunnel.
 
@@ -101,6 +105,14 @@ If Torq says that no gate answered (the gate is the container on the server that
 6. [Save the https address](#save-an-https-host) under a second name, `web`, with that token.
 
 ### Behind your own proxy
+
+If the host is already set up, fetch its settings first, so `init` keeps them. Without them, the copy to the server replaces its settings with new ones.
+
+```sh
+mkdir -p .torq/sim-host && scp user@server:torq-sim/.env .torq/sim-host/.env
+```
+
+Then write the folder with your address:
 
 ```sh
 torq sim-host init --origin https://sims.example.com
@@ -128,7 +140,7 @@ It asks for a token at a hidden prompt, or reads `TORQ_SIM_TOKEN`. [Make one](#t
 torq sim check --host vps
 ```
 
-It builds the sim build and the update as [`torq sim check`](/docs/sims) does, uploads what the host does not have yet, and prints what happens there. The results, the exit codes, the [extra tries](/docs/sims#extra-tries) and the [evidence](/docs/sims#what-you-get) are the same. The evidence folder is named by the time of the check. The session on the host has a shorter id of its own, which the command prints as `Sim vps/7f3k`.
+It builds the sim build and the update as [`torq sim check`](/docs/sims) does, uploads what the host does not have yet, and prints what happens there. The results, the exit codes, the [extra tries](/docs/sims#extra-tries) and the [evidence](/docs/sims#what-you-get) are the same, except that a host gives no `emulator.log`: what the emulator printed is in `docker compose logs sim-1` on the server. The evidence folder is named by the time of the check. The session on the host has a shorter id of its own, which the command prints as `Sim vps/7f3k`.
 
 The host gets the sim build (your app, as an APK), the update's JavaScript and assets, their signatures, and the commit and its subject line. The update is signed on your computer with the sim build's throwaway key, and neither that private key nor your signing keys leave your computer.
 
@@ -172,7 +184,7 @@ It makes or reuses the sim build, or takes the one you pass with `--build <dir>`
 | --- | --- |
 | `--print` | Prints the link and opens no browser, for example when your default browser can't be used. With a host saved by its `https` address, you can open that link on another device, such as your phone. |
 
-The link works once, within 10 minutes. Whoever opens it first has control, so Torq hides it from other accounts on your computer. On Linux that takes a file in `.torq/sim/` that only you can read, which Torq deletes after two minutes. The browser that opened it can come back to the page until the session ends, and can open the report for a day after that. `open` needs a [`person` token](#tokens). The one `add` made over SSH is one.
+The link works once, within 10 minutes. Whoever opens it first has control, so Torq hides it from other accounts on your computer. On Linux that takes a file in `.torq/sim/` that only you can read, which Torq deletes after two minutes. In WSL, on a Chromebook and in a VS Code remote terminal the browser may not see such a file, so there the link is not hidden. If others have an account on that machine, use `--print` and open the link yourself. The browser that opened it can come back to the page until the session ends, and can open the report for a day after that. `open` needs a [`person` token](#tokens). The one `add` made over SSH is one.
 
 Over SSH the link starts with `http://127.0.0.1` and works on your computer only. For a phone, use a host saved with its [`https` address](#save-an-https-host).
 

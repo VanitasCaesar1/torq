@@ -67,8 +67,8 @@ A healthy result says that the update starts and passes its health window. It do
 | `--no-assets` | As for `torq publish`, for NitroUI. |
 | `--also <names>` | [Extra tries](#extra-tries) after a healthy result. |
 | `--then <command>` | A [command of your own](#your-own-command) after a healthy result. |
-| `--no-video` | Takes no video. |
-| `--json` | Prints the result as JSON on standard output. `result`, `exitCode` and `reason` say how it went. An error prints `{"v":1,"error":{"message":"…"}}`. |
+| `--no-video` | Takes no video of the check. |
+| `--json` | Prints the result as JSON on standard output. `result`, `exitCode` and `reason` say how it went. An error prints `{"v":1,"error":{"message":"…"}}`. A command line that Torq can't read, such as one with an unknown option, prints plain text on standard error instead. |
 
 ### What you get
 
@@ -114,7 +114,7 @@ The command gets `ANDROID_SERIAL` and `TORQ_SIM_RESULT`, the path of `result.jso
 
 ### On a phone
 
-Turn on USB debugging, unlock the phone and pass its serial. The app gets every permission it asks for, and the screen stays on during the check. When the check ends, Torq removes the sim build (unless you pass `--keep`) and puts the setting back. If you stop a check yourself, the next check on that phone does it. Only one check at a time can use a phone or a running emulator.
+Turn on USB debugging, unlock the phone and pass its serial. The app gets every permission it asks for, and the screen stays on during the check. When the check ends, Torq removes the sim build (unless you pass `--keep`) and puts the setting back. If you stop a check yourself, the next check on that phone puts the setting back. The sim build stays until you check the same app again or remove it yourself. Only one check at a time can use a phone or a running emulator.
 
 ## An emulator of your own
 
