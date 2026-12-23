@@ -73,6 +73,8 @@ export interface SignedPackage {
   frameworkId: string
   codeSha256: string
   assetsSha256: string | null
+  /** For the places an error names, gzip bytes. It stays on this machine. */
+  sourceMap?: Uint8Array<ArrayBuffer>
 }
 
 /** What `--json` prints when the check itself failed. */

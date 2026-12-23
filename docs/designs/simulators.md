@@ -515,7 +515,9 @@ commit the report says that the build already contained this code.
 
 Publishing already consists of separate functions: `buildBundle` and `buildRnBundle`, `collectRnAssets` and
 `collectNitroAssets`, `releaseManifest`, `signManifest`, `uploadAssets` and `AdminApi.createRelease`. A check calls
-the same functions with the sim build's values and none of `publish`'s console reads, ramps, source maps or refusals.
+the same functions with the sim build's values and none of `publish`'s console reads, ramps or refusals. It makes the
+update's source map too, which stays on the machine that builds: the app names an error by places in the compiled code,
+and the CLI says in the result which file and line they are.
 PR 1 exports the ones that are private today. The package:
 
 ```ts

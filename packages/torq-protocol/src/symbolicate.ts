@@ -112,14 +112,29 @@ function lastAtOrBelow(list: ArrayLike<number>, value: number): number {
 export function symbolicate(map: ComposedMap, offsets: readonly number[]): (Position | null)[] {
   const { trace, segments, columns, starts } = prepare(map)
   return offsets.map((offset) => {
-    const at = lastAtOrBelow(columns, offset)
-    const segment = segments[at]
-    if (!segment || segment.length < 4) return null
-    const [column, sourceIndex, line, sourceColumn] = segment as [number, number, number, number]
+    const segment = segments[lastAtOrBelow(columns, offset)]
     const start = starts[lastAtOrBelow(starts, offset)]
-    if (start !== undefined && column < start) return null
-    const source = trace.sources[sourceIndex]
-    if (source === null || source === undefined) return null
-    return { source, line: line + 1, column: sourceColumn + 1 }
+    if (!segment || (start !== undefined && segment[0] < start)) return null
+    return positionOf(trace, segment)
   })
+}
+
+function positionOf(trace: TraceMap, segment: Prepared['segments'][number]): Position | null {
+  if (segment.length < 4) return null
+  const [, sourceIndex, line, column] = segment as [number, number, number, number]
+  const source = trace.sources[sourceIndex]
+  return source === null || source === undefined ? null : { source, line: line + 1, column: column + 1 }
+}
+
+/**
+ * The positions of the code that follows an offset in its function, in the code's order. hermesc puts small functions
+ * into the ones that call them, so code of several files can stand in one function. None without the function offsets.
+ */
+export function positionsAfter(map: ComposedMap, offset: number): Position[] {
+  const { trace, segments, columns, starts } = prepare(map)
+  const own = lastAtOrBelow(starts, offset)
+  if (own < 0) return []
+  const end = starts[own + 1] ?? Number.POSITIVE_INFINITY
+  const after = segments.slice(lastAtOrBelow(columns, offset) + 1).filter(([column]) => column < end)
+  return after.map((segment) => positionOf(trace, segment)).filter((position) => position !== null)
 }

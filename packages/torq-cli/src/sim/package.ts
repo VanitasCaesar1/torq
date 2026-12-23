@@ -30,6 +30,8 @@ export interface PackageInput {
   noAssets?: boolean
   /** Whole statements to run before the app's code. */
   prelude?: string
+  /** Also make the source map. The bytecode is the same with it and without. */
+  sourceMap?: boolean
 }
 
 export async function makeSignedPackage(
@@ -67,10 +69,11 @@ export async function makeSignedPackage(
     frameworkId: made.frameworkId,
     codeSha256: made.codeSha256,
     assetsSha256: made.assets?.sha256 ?? null,
+    sourceMap: made.sourceMap,
   }
 }
 
-type Code = Pick<SignedPackage, 'bytecode' | 'assets' | 'frameworkId' | 'codeSha256'> & {
+type Code = Pick<SignedPackage, 'bytecode' | 'assets' | 'frameworkId' | 'codeSha256' | 'sourceMap'> & {
   requires: Parameters<typeof signedRelease>[0]['requires']
 }
 
@@ -83,28 +86,29 @@ async function nitroCode(input: PackageInput, releaseId: string, deps: BuildDeps
       platform: 'android',
       nitro: await deps.resolve(root),
       releaseId,
-      sourceMap: false,
+      sourceMap: input.sourceMap === true,
       prelude,
     },
     deps,
   )
-  const { bytecode, frameworkId, codeSha256, requires } = built
+  const { bytecode, frameworkId, codeSha256, requires, sourceMap } = built
   const assets = input.noAssets === true ? null : await collectNitroAssets(built.fonts)
-  return { bytecode, frameworkId, codeSha256, requires, assets }
+  return { bytecode, frameworkId, codeSha256, requires, assets, sourceMap }
 }
 
 async function rnCode(input: PackageInput, releaseId: string, deps: RnBuildDeps): Promise<Code> {
   const { root, config, expo, prelude } = input
   const built = await buildRnBundle(
-    { root, config, platform: 'android', expo, releaseId, sourceMap: false, prelude },
+    { root, config, platform: 'android', expo, releaseId, sourceMap: input.sourceMap === true, prelude },
     deps,
   )
   try {
-    const { bytecode, frameworkId, codeSha256 } = built
+    const { bytecode, frameworkId, codeSha256, sourceMap } = built
     return {
       bytecode,
       frameworkId,
       codeSha256,
+      sourceMap,
       requires: {
         classes: [],
         images: [],

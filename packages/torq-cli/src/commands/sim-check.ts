@@ -47,6 +47,7 @@ import { keepTunnel } from '../sim/host/tunnel'
 import type { LocalServerFiles } from '../sim/local-server'
 import { borrowedDir, lockSim } from '../sim/lock'
 import { makeSignedPackage } from '../sim/package'
+import { namePlaces } from '../sim/places'
 import type { ReportInput } from '../sim/report/data'
 import { writeReports } from '../sim/report/write'
 import { EMULATOR_VERSION } from '../sim/sdk/pins'
@@ -222,7 +223,7 @@ export async function buildUpdate(
 
   ctx.err('Building the update')
   const input = { ...checkout, build: build.info, noAssets: options.noAssets }
-  const update = await makeSignedPackage(input, deps)
+  const update = await makeSignedPackage({ ...input, sourceMap: true }, deps)
   const broken = options.also.includes('safety-net')
     ? await makeSignedPackage({ ...input, prelude: SAFETY_NET_PRELUDE }, deps)
     : null
@@ -342,6 +343,7 @@ async function check(
             secrets: [build.info.privateKey],
           },
           finish: async (result, { videos, crash, log: appLog }: Collected) => {
+            namePlaces(result, update, root)
             // What the emulator printed is the only trace of why it ended. Its folder goes when it is stopped.
             if (started !== null && result.reason === 'sim_died')
               await copyFile(started.logFile, join(out, 'emulator.log')).then(
@@ -512,6 +514,7 @@ async function checkOnHost(
     // Under the name this checkout knows the host by, which the other commands take.
     const result = sessionResult({ ...session, host: name })
     if (result.session !== null) result.session.watchUrl = watchUrl
+    namePlaces(result, built.update, checkout.root)
     const said = result.update
     const sent = order.update as PackageOrder
     if ((['codeSha256', 'assetsSha256', 'frameworkId'] as const).some((key) => said[key] !== sent[key]))

@@ -28,6 +28,7 @@ import { runExtras, type ExtraName } from './extras'
 import { startLocalServer, type LocalServer, type LocalServerFiles } from './local-server'
 import { askedSince, decidingEvent, downloaded, embeddedJsError, firstLaunchAt, lastActivityAt } from './observe'
 import { uploadPackage } from './package'
+import { PLACES_STEP } from './places'
 import { SimSettings, undoKilledCheck } from './settings'
 import { explain } from './text'
 import { exitCodeOf, type SignedPackage, type SimExtra, type SimResult } from './types'
@@ -484,7 +485,7 @@ async function watchUpdate(
       evidence?.addCrashes(crashes)
       const { deviceReason, frames } = reasonOf(event)
       // Places in the compiled code: of use to `torq errors` and a reader of the steps, not in the sentence about it.
-      if (frames !== null) step('The app named where the error came from', frames)
+      if (frames !== null) step(PLACES_STEP, frames)
       // Only the update under test is judged by what the built-in code did, not the broken one of `safety-net`.
       const nitro = build.info.framework === 'nitro-ui' && update === input.update
       const verdict = brokenBefore(next.verdict, nitro && embeddedJsError(log))
