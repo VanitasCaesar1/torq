@@ -284,6 +284,11 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - run: bun install --frozen-lockfile
+      # agent-device's own daemon, whose Node is newer than the one the other tests are pinned to.
+      - run: bun test test/host-agent-real.test.ts
+        working-directory: packages/torq-cli
+        env:
+          TORQ_REAL_AGENT: "1"
       - run: bun scripts/sim-host-proof.ts --framework react-native --work "$RUNNER_TEMP/sim-host-proof"
       # Only the logs and the results: the work folder also holds the host's secrets.
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

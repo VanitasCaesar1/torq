@@ -1,0 +1,7 @@
+{
+  "name": "torq-sim-agent-device",
+  "private": true,
+  "dependencies": {
+    "agent-device": "0.22.8"
+  }
+}

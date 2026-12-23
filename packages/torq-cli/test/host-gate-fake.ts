@@ -4,6 +4,7 @@ import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ServerWebSocket } from 'bun'
+import type { SlotAgent } from '../src/sim/host/slot/agent'
 import { runToken, startGate, type Gate, type GateOptions } from '../src/sim/host/gate/main'
 import {
   encodePicture,
@@ -71,6 +72,8 @@ export interface FakeSlot {
   back: () => void
   /** An address in `redirect` is where the slot sends the gate's requests on to. */
   refuse: { files: boolean; start: boolean; redirect: string | null }
+  /** agent-device in this slot: the real one of a slot, or a test's own. Without it there is none. */
+  agent: Pick<SlotAgent, 'handle' | 'start' | 'stop' | 'free'> | null
   stop: () => Promise<void>
 }
 
@@ -127,6 +130,8 @@ export function fakeSlot(name = 'sim-1', first: 'no_sdk' | 'booting' | 'ready' =
         screen.asked++
         return new Response(screen.png)
       }
+      if (path.startsWith('/agent-device/') && self.agent !== null)
+        return self.agent.handle(request, path.slice('/agent-device/'.length))
       return new Response(null, { status: 404 })
     },
     websocket: {
@@ -140,7 +145,11 @@ export function fakeSlot(name = 'sim-1', first: 'no_sdk' | 'booting' | 'ready' =
         const message = JSON.parse(String(data)) as GateMessage
         if (message.t === 'end') return void ends++
         got.push(message)
-        if (message.t === 'stop-agent' && self.obeys)
+        if (self.agent !== null) {
+          if (message.t === 'start-agent') self.agent.start(message.session, (order as StartOrder).build.applicationId)
+          if (message.t === 'stop-agent') void self.agent.stop(message.turn)
+          if (message.t === 'free-agent') self.agent.free()
+        } else if (message.t === 'stop-agent' && self.obeys)
           self.send({ t: 'stopped', turn: message.turn, daemonEnded: false })
       },
       close(closed) {
@@ -153,6 +162,7 @@ export function fakeSlot(name = 'sim-1', first: 'no_sdk' | 'booting' | 'ready' =
     secret,
     got,
     obeys: true,
+    agent: null,
     screen,
     url: `http://127.0.0.1:${server.port}`,
     boot,

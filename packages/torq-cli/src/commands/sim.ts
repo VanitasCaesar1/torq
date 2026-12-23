@@ -8,6 +8,7 @@ import type { Context } from '../context'
 import { CliError } from '../errors'
 import { checkoutFrameworkId, makeSimBuild, SIM_ABIS, simBuildKey, type SimAbi, type SimBuildDeps } from '../sim/build'
 import type { ShipBuildDeps } from './build'
+import { simAgent } from './sim-agent'
 import { runSimCheck, type SimCheckDeps } from './sim-check'
 import { simFiles, type HostDeps } from './sim-host'
 import { simList, simStop } from './sim-list'
@@ -87,5 +88,8 @@ export async function runSim(ctx: Context, parsed: ParsedCommand, deps: SimDeps)
   if (parsed.subcommand === 'list') return simList(ctx, undefined, deps.host)
   if (parsed.subcommand === 'stop') return simStop(ctx, parsed, undefined, deps.host)
   if (parsed.subcommand === 'files') return simFiles(ctx, parsed, deps.host)
-  throw new CliError('expected a subcommand. Usage: torq sim <build|check|open|share|setup|doctor|list|stop|files>')
+  if (parsed.subcommand === 'agent') return simAgent(ctx, parsed, deps.host)
+  throw new CliError(
+    'expected a subcommand. Usage: torq sim <build|check|open|share|setup|doctor|list|stop|files|agent>',
+  )
 }
