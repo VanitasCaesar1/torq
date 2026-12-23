@@ -1,5 +1,6 @@
 // A checkout with a sim build and a saved host, and `torq` run in it with a clock, a Ctrl+C and an `ssh` of the test's.
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { connect, createServer } from 'node:net'
 import { join } from 'node:path'
 import { generateKeyPair, sha256Hex } from 'torq-protocol'
 import type { RnBuildDeps } from '../src/bundle/rn/build'
@@ -58,6 +59,28 @@ export async function project(gate: { url: string }, changes: Partial<SimBuildIn
   }
   writeFileSync(join(buildDir, 'sim.json'), JSON.stringify(info))
   return { root, buildDir, info }
+}
+
+/**
+ * What a real `ssh` does once it has signed in: it listens on the socket of its `-L` and sends on what comes, here to a
+ * port of this machine. Returns what stops it.
+ */
+export function forwards(argv: string[], port: number): () => void {
+  const server = createServer({ allowHalfOpen: true }, (near) => {
+    const far = connect({ port, host: '127.0.0.1', allowHalfOpen: true })
+    near.on('error', () => far.destroy())
+    far.on('error', () => near.destroy())
+    near.pipe(far)
+    far.pipe(near)
+  })
+  server.listen((argv[3] as string).replace(/:127\.0\.0\.1:7788$/, ''))
+  return () => void server.close()
+}
+
+/** A keeper's part of the record: the port it holds, once the command has written the record. */
+export function keeperAt(file: string, port: number): void {
+  if (!existsSync(file)) return void setTimeout(() => keeperAt(file, port), 5)
+  writeFileSync(file, JSON.stringify({ ...(JSON.parse(readFileSync(file, 'utf8')) as object), port }))
 }
 
 export interface World {

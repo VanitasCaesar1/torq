@@ -59,7 +59,7 @@ export function openAppLog(
   secrets: string[] = [],
   onLine: (line: string) => void = () => undefined,
 ): AppLog {
-  const masker = createMasker({}, () => undefined)
+  const masker = createMasker({}, () => undefined, { strict: true })
   for (const secret of secrets) masker.add(secret)
   const out = createWriteStream(file, { mode: 0o600 })
   let failed = false
@@ -95,7 +95,7 @@ export function openAppLog(
 
 /** A crash record as it goes to `crash.txt` and the report. */
 export function maskCrash(record: string, secrets: string[] = []): string {
-  const masker = createMasker({}, () => undefined)
+  const masker = createMasker({}, () => undefined, { strict: true })
   for (const secret of secrets) masker.add(secret)
   return masker.mask(record)
 }

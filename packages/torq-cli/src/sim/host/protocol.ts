@@ -41,6 +41,8 @@ export const LIMITS = {
   pageMessageBytes: 4096,
   /** The body of a request that is not a file. */
   jsonBytes: 2 * MB,
+  /** The body of `POST /v1/enter`, which anybody may send. */
+  enterBytes: 1024,
   /** One text message between gate and slot. A result with its crash record is the longest. */
   messageBytes: 4 * MB,
 } as const
@@ -88,6 +90,8 @@ export interface Session {
   message: string | null
   result: SimResult | null
   evidenceUntil: string
+  /** `false` for a session that ended before it got the sim: the host has no report of it. */
+  report?: false
 }
 
 /** One thing that happened, on the tape. */
@@ -123,6 +127,8 @@ export interface HostInfo {
   diskFreeBytes: number
   /** The emulator's version. */
   emulator: string
+  /** The kind of the token that asked. A host from before this field leaves it out. */
+  tokenKind?: 'person' | 'agent'
 }
 
 /** The answer to `POST /v1/sessions`. */
@@ -221,6 +227,7 @@ export type ErrorCode =
   | 'wrong_hash'
   | 'missing_files'
   | 'busy'
+  | 'too_many'
   | 'no_sim'
   | 'disk_full'
   | 'bad_link'
@@ -706,6 +713,7 @@ export const endedSession = object<Omit<Session, 'result'> & { state: 'ended'; e
   endedBy: orNull(oneOf(ENDED_BY)),
   message: orNull(text(4000)),
   evidenceUntil: DATE,
+  report: (value, path) => (value === undefined || value === false ? value : fail(path, 'false or left out')),
 })
 
 /** One line of a host's `tape.jsonl`. */

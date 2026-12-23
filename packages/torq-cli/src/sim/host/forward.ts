@@ -1,0 +1,101 @@
+// The local end of an SSH tunnel (docs/designs/sim-host.md, "Commands"). A process of Torq's holds the port on
+// 127.0.0.1 for as long as the tunnel lives, and `ssh` forwards a unix socket in a folder that only this account can
+// open. So another account on the machine can neither take the port nor answer in the gate's place, also while `ssh`
+// signs in, ends or starts again.
+import type { EventEmitter } from 'node:events'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { connect, createServer, type Socket } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+/** The most bytes of a unix socket's path: `sun_path` holds 104 on macOS and 108 on Linux, with the closing zero. */
+const PATH_BYTES = process.platform === 'linux' ? 107 : 103
+
+/**
+ * A new folder of mode 0700 and the path of the socket `ssh` is to make in it. `ssh` reads `:` in `-L` as a separator
+ * and expands `%` and `${…}`, so a temporary folder with such a name, or one too long for a socket, gives way to
+ * `/tmp`. What others can write there does not matter: the new folder is this account's alone.
+ */
+export function socketFolder(base: string = tmpdir()): { folder: string; socket: string; remove(): void } {
+  // `mkdtemp` adds six characters.
+  const fits =
+    /^[\w/.+-]+$/.test(base) && Buffer.byteLength(join(base, 'torq-XXXXXX', 's')) <= PATH_BYTES ? base : '/tmp'
+  const folder = mkdtempSync(join(fits, 'torq-'))
+  return { folder, socket: join(folder, 's'), remove: () => rmSync(folder, { recursive: true, force: true }) }
+}
+
+/** True when something accepts connections on the socket: for `ssh`'s, once it has signed in. */
+export const accepts = (path: string): Promise<boolean> =>
+  new Promise((done) => {
+    const socket = connect({ path })
+    socket.once('connect', () => {
+      socket.destroy()
+      done(true)
+    })
+    socket.once('error', () => done(false))
+  })
+
+/** Sends what each end says to the other, no faster than it is taken. An error of either ends both. */
+function pipeBoth(one: Socket, other: Socket): void {
+  for (const [from, to] of [
+    [one, other],
+    [other, one],
+  ] as const) {
+    from.on('error', () => {
+      from.destroy()
+      to.destroy()
+    })
+    // It is gone in both directions, so the other has nothing left to wait for once it has sent what it holds.
+    from.once('close', () => (to.writableFinished ? to.destroy() : to.end(() => to.destroy())))
+    from.pipe(to)
+  }
+}
+
+export interface Front {
+  port: number
+  /** Closes the connections that are open: what an `ssh` that ended carried. A kept one would never be answered. */
+  drop(): void
+  close(): void
+}
+
+/**
+ * Listens on a free port of 127.0.0.1. Each connection goes to the socket `to` names now; with none, or one that does
+ * not accept, it is closed at once and nothing of it is read.
+ */
+export function holdPort(to: () => string | null): Promise<Front> {
+  const open = new Set<Socket>()
+  const track = (socket: Socket) => {
+    open.add(socket)
+    socket.once('close', () => open.delete(socket))
+  }
+  const server = createServer({ allowHalfOpen: true, pauseOnConnect: true }, (near) => {
+    track(near)
+    const path = to()
+    if (path === null) return void near.destroy()
+    const far = connect({ path, allowHalfOpen: true })
+    track(far)
+    const refused = () => near.destroy()
+    far.once('error', refused)
+    near.on('error', () => far.destroy())
+    far.once('connect', () => {
+      far.off('error', refused)
+      // It may have hung up meanwhile, and says so only once.
+      if (near.destroyed) return void far.destroy()
+      pipeBoth(near, far)
+    })
+  })
+  return new Promise((done, fail) => {
+    // The types give a server no events.
+    ;(server as unknown as EventEmitter).on('error', fail)
+    server.listen(0, '127.0.0.1', () => {
+      const drop = () => {
+        for (const socket of open) socket.destroy()
+      }
+      const close = () => {
+        server.close()
+        drop()
+      }
+      done({ port: (server.address() as { port: number }).port, drop, close })
+    })
+  })
+}

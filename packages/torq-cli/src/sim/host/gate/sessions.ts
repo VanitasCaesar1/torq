@@ -145,9 +145,14 @@ interface Row {
   claimed_at: number
   ended_at: number | null
   bytes: number
+  /** The start of the slot that got its first file. */
+  boot: string | null
 }
 
 const STARTING_MS = 600_000
+/** An agent that starts and stops in a loop leaves evidence each round, which pushes older evidence out. */
+const AGENT_CLAIMS = 30
+const HOUR_MS = 3600_000
 const SWEEP_MS = 600_000
 /** What is marked besides an agent's reading. So nobody can fill the tape to hide what they do next. */
 const MARKS = 5000
@@ -164,7 +169,7 @@ const TAIL = 400
 const REPORT_TRIES = 10
 /** Four of them make an id. No look-alikes. */
 const ID_LETTERS = '23456789abcdefghjkmnpqrstuvwxyz'
-const ROW = 'id, token, slot, state, start_order, claimed_at, ended_at, bytes'
+const ROW = 'id, token, slot, state, start_order, claimed_at, ended_at, bytes, boot'
 
 /** The result of a check that ends without one, by how it ended. */
 const NO_RESULT: Partial<Record<EndedBy, 'stopped' | 'sim_died'>> = {
@@ -327,12 +332,14 @@ export function openSessions(options: SessionsOptions): Sessions {
       complain(`Session ${session.id}: its videos were not finished`, error)
       return []
     })
+    // One that no slot took ran nothing, so it has nothing to report. It leaves only `session.json`.
+    const ran = active.boot !== null
     const reason = NO_RESULT[by]
     const at = now()
     if (order.update !== null && session.result === null && reason !== undefined) {
       const times = { startedAt: iso(active.claimedAt), finishedAt: iso(at) }
       const result = mask(missingResult(about(active), { reason, steps: active.steps, ...times }))
-      await report(active, { result, crash: null, videos, listed: false })
+      if (ran) await report(active, { result, crash: null, videos, listed: false })
       session.result = result
     }
     const ended: Session = {
@@ -344,16 +351,19 @@ export function openSessions(options: SessionsOptions): Sessions {
       endsAt: null,
       watchers: 0,
       evidenceUntil: iso(at + options.keepMs),
+      ...(ran ? {} : { report: false }),
     }
     const crash = existsSync(join(folder, 'crash.txt'))
       ? readFileSync(join(folder, 'crash.txt'), 'utf8').trimEnd()
       : null
     const input = { session: ended, marks: active.tape.marks, videos, crash, log: active.log }
-    active.report = () => writeSessionReport(folder, input)
-    await active
-      .report()
-      .then(() => (active.report = null))
-      .catch((error) => complain(`Session ${session.id}: its report was not written`, error))
+    if (ran) {
+      active.report = () => writeSessionReport(folder, input)
+      await active
+        .report()
+        .then(() => (active.report = null))
+        .catch((error) => complain(`Session ${session.id}: its report was not written`, error))
+    }
     // From here on nothing waits, so nobody meets a session that has half ended.
     Object.assign(session, ended)
     store(active)
@@ -464,7 +474,8 @@ export function openSessions(options: SessionsOptions): Sessions {
       const reason = slots[0]?.condition().reason ?? null
       throw new Refusal(503, 'no_sim', `This host has no sim that can be used (${reason})`, { reason })
     }
-    const freeAt = busy.map((entry) => describe(entry).endsAt as string).sort()[0] as string
+    // The idle limit moves while a session is used. The maximum does not.
+    const freeAt = iso(Math.min(...busy.map((entry) => entry.claimedAt + options.maxMs)))
     throw new Refusal(409, 'busy', 'Every sim of this host is in use', { freeAt })
   }
 
@@ -530,11 +541,29 @@ export function openSessions(options: SessionsOptions): Sessions {
     }
   }
 
+  /** Every claim keeps its row, so the count holds over a restart of the gate. */
+  function checkClaims(token: Token): void {
+    if (token.kind !== 'agent') return
+    const oldest = db
+      .query(
+        'SELECT claimed_at FROM sessions WHERE token = ? AND claimed_at > ? ORDER BY claimed_at DESC LIMIT 1 OFFSET ?',
+      )
+      .get(token.id, now() - HOUR_MS, AGENT_CLAIMS - 1) as { claimed_at: number } | null
+    if (oldest === null) return
+    const minutes = Math.ceil((oldest.claimed_at + HOUR_MS - now()) / 60_000)
+    throw new Refusal(
+      429,
+      'too_many',
+      `An agent token starts at most ${AGENT_CLAIMS} sessions in an hour. Try again in ${minutes} min`,
+    )
+  }
+
   // Everything here is synchronous, so two claims can't both see a free slot.
   function claim(token: Token, order: StartOrder): Started {
     checkFiles(token.id, order)
     if (options.freeBytes() < DISK_BYTES)
       throw new Refusal(507, 'disk_full', 'The host has less than 2 GB of free disk, so it starts no session')
+    checkClaims(token)
     const { slot, replaced } = takeSlot(token)
     for (const { sha256 } of filesOf(order)) files.touch(token.id, sha256)
     const id = newId()
@@ -998,6 +1027,7 @@ export function openSessions(options: SessionsOptions): Sessions {
             .map((entry) => ({ at: Math.max(0, entry.at - since), what: entry.text, detail: null })),
         })
         active.checkBegan = checkBegan
+        active.boot = row.boot
         live.set(row.id, active)
         if (session.state !== 'ended') await end(active, 'gate_restarted')
         else {

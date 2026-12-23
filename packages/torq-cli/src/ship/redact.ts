@@ -12,6 +12,8 @@ const TORQ_TOKEN = /\btorq_(?:pat|svc)_[A-Za-z0-9_-]{6,}/g
 /** A sim host's token. Its whole length, so `torq_sim_network`, a file of the sim build, stays readable. */
 const SIM_TOKEN = /\btorq_sim_[A-Za-z0-9_-]{43,}/g
 const BEARER = /\b(Bearer\s+)[A-Za-z0-9._~+/-]{8,}=*/gi
+/** One that looks like a token: with a digit in it, or 20 characters long. "The standard bearer illustration" has none. */
+const LIKELY_BEARER = /\b(Bearer\s+)(?=[A-Za-z._~+/-]*[0-9]|[A-Za-z._~+/-]{20})[A-Za-z0-9._~+/-]{8,}=*/gi
 
 /**
  * Each PEM block as `***`, in one pass. One expression for a whole block takes time with the square of the number of
@@ -43,9 +45,13 @@ export interface Masker {
 /**
  * `env` decides whether this is GitHub Actions; `announce` prints a line that must reach the runner as it is (standard
  * error, which the runner also reads), so it does not pass through `mask`. In GitHub Actions each value is announced once with `::add-mask::`, one
- * line each, because the runner masks line by line.
+ * line each, because the runner masks line by line. With `strict`, for an app's log, any word after "bearer" is masked.
  */
-export function createMasker(env: Record<string, string | undefined>, announce: (line: string) => void): Masker {
+export function createMasker(
+  env: Record<string, string | undefined>,
+  announce: (line: string) => void,
+  { strict = false }: { strict?: boolean } = {},
+): Masker {
   const actions = env.GITHUB_ACTIONS === 'true'
   const values = new Set<string>()
   let ordered: string[] = []
@@ -76,14 +82,14 @@ export function createMasker(env: Record<string, string | undefined>, announce: 
         .replace(PEM_MARKER, MASK)
         .replace(TORQ_TOKEN, MASK)
         .replace(SIM_TOKEN, MASK)
-        .replace(BEARER, `$1${MASK}`)
+        .replace(strict ? BEARER : LIKELY_BEARER, `$1${MASK}`)
     },
   }
 }
 
-/** The value with secrets masked in every text of it. */
+/** The value with secrets masked in every text of it. It is for what an app or a sim printed, so it is strict. */
 export function maskAll<T>(value: T, secrets: string[]): T {
-  const masker = createMasker({}, () => undefined)
+  const masker = createMasker({}, () => undefined, { strict: true })
   for (const secret of secrets) masker.add(secret)
   const walk = (item: unknown): unknown => {
     if (typeof item === 'string') return masker.mask(item)
