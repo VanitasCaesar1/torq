@@ -8,6 +8,7 @@ packages/torq-dashboard/src/styles/logo.css
 # Build output, dependencies and caches.
 node_modules
 dist
+dist-sim
 out
 .next
 .source

@@ -69,6 +69,15 @@ const watching = async (): Promise<string> => gate.enter(person, id, 'w')
 const watchers = async (): Promise<number> => (await gate.session(person, id)).watchers
 
 describe('a viewer', () => {
+  test('hears a beat within 20 seconds, however still the screen is', async () => {
+    const page = gate.page(await watching(), id)
+    await until(() => page.messages.length > 0)
+    const beats = (): number => page.messages.filter((message) => message.t === 'beat').length
+    for (let waited = 0; waited < 20_000; waited += 5000) gate.advance(5000)
+    await until(() => beats() > 0)
+    expect(beats()).toBe(1)
+  })
+
   test('gets the stream as the slot sent it', async () => {
     const page = gate.page(await watching(), id)
     await until(() => page.messages.length > 0)
@@ -118,6 +127,15 @@ describe('a viewer', () => {
     await until(() => page.pictures.length === 3)
     await settle()
     expect(kinds(page)).toBe('SKp')
+  })
+
+  test('in a browser that can not decode them gets no pictures', async () => {
+    const page = gate.page(await watching(), id, '?v=1&pictures=0')
+    await until(() => page.messages.length > 0)
+    play(upright)
+    slot.send({ t: 'opened' })
+    await until(() => page.messages.some((message) => message.t === 'session' && message.session.state === 'open'))
+    expect(page.pictures).toEqual([])
   })
 
   test('of the command line that wants no pictures gets none', async () => {
