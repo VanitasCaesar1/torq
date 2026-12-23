@@ -18,6 +18,7 @@ import { hostPins, installedPackages, HOST_SDK } from '../../sdk/install'
 import { EMULATOR_VERSION, PINS, type Pins, type SimImage } from '../../sdk/pins'
 import type { SignedPackage, SimResult } from '../../types'
 import { LIMITS, type PackageOrder, type SlotMessage, type StartOrder } from '../protocol'
+import type { Screen } from './screen'
 
 /** The emulator of a slot has its network namespace to itself, so the port is always the first. */
 export const EMULATOR_PORT = 5554
@@ -26,6 +27,14 @@ export const SERIAL = `emulator-${EMULATOR_PORT}`
 const BOOT_TIMEOUT_MS = 300_000
 const POLL_MS = 1000
 const ADB_TIMEOUT_MS = 10_000
+
+/**
+ * What a slot's emulator starts without. A program next to the emulator emulates these, and the slot's firewall keeps
+ * the emulator from every other program, so it would wait 8 seconds for it in vain at each start.
+ */
+const FEATURES_OFF = '-BluetoothEmulation,-WiFiPacketStream'
+/** Android's Bluetooth app, by its name in each image. */
+const BLUETOOTH = ['com.google.android.bluetooth', 'com.android.bluetooth']
 
 /** The image in the SDK folder, or null while the folder lacks a package. */
 export async function hostImage(sdk: string = HOST_SDK, pins: Pins = PINS): Promise<SimImage | null> {
@@ -46,7 +55,12 @@ export async function hostAvd(
   if (image === null) return []
   await writeAvd(env.HOME as string, pins.images[image])
   const dnsServer = env.SIM_DNS || '1.1.1.1'
-  return [join(sdk, 'android', 'emulator', 'emulator'), ...emulatorArgs({ port: EMULATOR_PORT, dnsServer })]
+  return [
+    join(sdk, 'android', 'emulator', 'emulator'),
+    ...emulatorArgs({ port: EMULATOR_PORT, dnsServer }),
+    '-feature',
+    FEATURES_OFF,
+  ]
 }
 
 /**
@@ -76,10 +90,16 @@ export async function bootAndroid(deps: {
     const { stdout } = await adb(['-s', SERIAL, 'shell', ...command], ADB_TIMEOUT_MS)
     return new TextDecoder().decode(stdout).trim()
   }
-  while (!(
-    (await ask('getprop', 'sys.boot_completed')) === '1' && (await ask('pm', 'path', 'android')).includes('package:')
-  ))
+  // Without the hardware Android's Bluetooth app crashes at every start, and the window about it covers the app.
+  // Turning Bluetooth off is too late, since the app has started by then. So the app goes, before Android is up.
+  let quiet = false
+  for (;;) {
+    const answers = (await ask('pm', 'path', 'android')).includes('package:')
+    for (const app of answers && !quiet ? BLUETOOTH : [])
+      if ((await ask('pm', 'disable-user', '--user', '0', app)).includes('disabled-user')) quiet = true
+    if (answers && (await ask('getprop', 'sys.boot_completed')) === '1') return
     await wait()
+  }
 }
 
 /** Resolves when the process that `pidFile` names is gone. `start.sh` writes it: that process becomes the emulator. */
@@ -111,6 +131,7 @@ export interface Work {
   log: (line: string) => void
   send: (message: SlotMessage) => void
   shot: (name: string, png: Uint8Array) => void
+  screen: Screen
   /** A local server that stays until the slot ends. */
   keepServer: (server: LocalServer) => void
 }
@@ -182,7 +203,10 @@ async function assetsOf(
   }
 }
 
-/** Runs the order's check, or opens its app. With `keep`, and without an update, ends with the app there: `opened`. */
+/**
+ * Runs the order's check, or opens its app. With `keep`, and without an update, ends with the app there and starts the
+ * live stream, whose first picture opens the session.
+ */
 export async function runOrder(order: StartOrder, work: Work): Promise<void> {
   const { clock, send, program } = work
   const { apk: apkHash, ...info } = order.build
@@ -194,7 +218,10 @@ export async function runOrder(order: StartOrder, work: Work): Promise<void> {
   const step = (taken: Step): void => {
     if (sent++ < LIMITS.steps) send({ t: 'step', ...fitStep(maskAll(taken, [])) })
   }
-  if (order.update === null) return openApp(adb, apk, info, work, step)
+  if (order.update === null) {
+    await openApp(adb, apk, info, work, step)
+    return work.screen.live()
+  }
 
   const update = await packageOf(order.update, work.uploads)
   const broken = order.broken === null ? null : await packageOf(order.broken, work.uploads)
@@ -204,6 +231,15 @@ export async function runOrder(order: StartOrder, work: Work): Promise<void> {
   const flush = (): void => {
     while (lines.length > 0) send({ t: 'log', lines: lines.splice(0, LIMITS.linesPerMessage) })
   }
+  /** When the check began, and what is told about its video. */
+  let began: number | null = null
+  const video: Step[] = []
+  await work.screen.check((what, detail) => {
+    const taken = { at: began === null ? 0 : clock.now() - began, what, detail }
+    video.push(taken)
+    step(taken)
+  })
+  began = clock.now()
   const result = await runCheck(
     {
       id: work.id,
@@ -242,12 +278,19 @@ export async function runOrder(order: StartOrder, work: Work): Promise<void> {
       },
       keepServer: work.keepServer,
       finish: async (result, { crash }) => {
+        // The result ends the check's video on the gate, so no picture of this stream may follow it.
+        await work.screen.stop()
         flush()
-        send({ t: 'result', result: fit(result), crash: cutOrNull(crash, LIMITS.crashBytes) })
+        const steps = [...maskAll(video, []), ...result.steps].sort((a, b) => a.at - b.at)
+        send({ t: 'result', result: fit({ ...result, steps }), crash: cutOrNull(crash, LIMITS.crashBytes) })
       },
     },
-  )
-  if (order.keep && result.reason !== 'sim_died') send({ t: 'opened' })
+  ).catch(async (error: unknown) => {
+    // A check that failed records nothing more either.
+    await work.screen.stop()
+    throw error
+  })
+  if (order.keep && result.reason !== 'sim_died') await work.screen.live()
 }
 
 /** `torq sim open`: the sim build on the sim, with a local server that has nothing to give. */
@@ -272,5 +315,4 @@ async function openApp(
   await adb.reverse(Number(new URL(SIM_SERVER).port), server.port)
   await adb.open(activity)
   step({ at: clock.now() - began, what: 'Opened the app', detail: null })
-  work.send({ t: 'opened' })
 }

@@ -203,11 +203,15 @@ The page shows the time left from 5 minutes before either limit. `endedBy` keeps
 | `stopped` | A person or the agent ended it | `inconclusive`, `stopped` |
 | `idle`, `too_long` | A limit | `inconclusive`, `stopped` |
 | `revoked` | Its token was revoked. One that only expired lets its sessions run out | `inconclusive`, `stopped` |
-| `failed` | The slot's work ended with an error, such as an app without a screen to open. `Session` has its message | No result. The command prints the message and exits 1, as it does without a host |
+| `failed` | The slot's work ended with an error, such as an app without a screen to open. Also when less than 512 MB is free on the gate's disk. `Session` has its message | No result. The command prints the message and exits 1, as it does without a host |
 | `replaced` | The same token started another session | |
 | `not_started` | `starting` took 10 minutes, or the slot turned `off` before it took the first file | `inconclusive`, `sim_died` |
 | `slot_died` | The slot's connection closed, or a take-over did not finish | `inconclusive`, `sim_died` |
 | `gate_restarted` | The gate was started again | `inconclusive`, `sim_died` |
+
+**A session that ends** is told to everybody even when the disk takes no write. The gate writes `session.json` first
+and the database after it, `ended_at` last, and tries again each second until both are written. A gate that was killed
+in between finds the end in `session.json`.
 
 For such a check the gate makes the `SimResult`: `id` is the session's, `update` and `build` come from the order,
 `sim` is null, `attempts`, `extras` and `files` are empty, all `timings` are null, and `steps` are the ones it
@@ -280,7 +284,9 @@ which leaves that one value unmasked. Nothing else calls it, and a test holds th
 
 *   `w` links watch: many uses, until the session ends, `--for` passes or they are revoked. A session has 10 watchers
     at most; the page tells the next one "10 people are watching already". They are counted by view, so a page that
-    reconnects is not counted twice, and a person's view is never refused for this.
+    reconnects is not counted twice, and a person's view is never refused for this. `Session.watchers` counts the same
+    views. A session's `w` links make 500 views at most, which a person's link does not count towards.
+*   A person who opens a `w` link in the browser that has their own view keeps that view: they are trying the link.
 *   `p` links are the one `torq sim open` makes and prints: one use, 10 minutes, a person's view. On an HTTPS host it
     also works on a phone. `torq sim open vps/7f3k` makes one for a session that is already running, an agent's too,
     which is how a person gets to **Take over**.
@@ -307,9 +313,9 @@ In this order. The first that fails ends the request.
 
 1.  **`Host`** is `localhost`, `127.0.0.1` or `[::1]` with any port, or the host of `SIM_ORIGIN`. Otherwise 421. This
     stops a web page from reaching the gate under a name of its own.
-2.  **`Origin`**, when present, has the same host and port as `Host`. A request that is allowed in by a cookie must
-    have one when it changes something or opens a WebSocket. One with a token in its header needs none, so the CLI
-    sends none. Otherwise 403.
+2.  **`Origin`**, when present, is the page's own: `SIM_ORIGIN` when `Host` is its host, and otherwise `http://` with
+    the same host and port as `Host`. A request that is allowed in by a cookie must have one when it changes something
+    or opens a WebSocket. One with a token in its header needs none, so the CLI sends none. Otherwise 403.
 3.  **Who**: a token or a view that is known and has not ended. Otherwise 401. Four things ask for neither: the page's
     own files, `/v1/health`, `POST /v1/enter` with a link's secret, and a report's address, which is a secret itself.
 4.  **May they**: the table under "The gate's API". An agent asking for another's session gets 404, not 403, so it
@@ -319,8 +325,10 @@ There is no limit on wrong tokens. All secrets are 32 random bytes, so guessing 
 comes from one address: a limit would let one agent with an old token lock out the owner.
 
 A browser can't read why a WebSocket was refused. So the gate accepts the page's connection first and then closes it
-with a code: 4401 (the view has ended), 4404 (no such session), 4408 (10 watchers already), 4409 (a newer version of
-the page is needed). The page stops trying after any of them.
+with a code: 4401 (the view has ended, or there never was one), 4404 (the session was deleted), 4408 (10 watchers
+already, or more than 3 connections of one view), 4409 (a newer version of the page is needed: the page sends its
+`protocol` as `?v=1`). The page stops trying after any of them. A session that has ended closes with 1000, after its
+last `session` message.
 
 ## Who is in control
 
@@ -346,9 +354,8 @@ type Control =
 Before `open` there is no control: **Take over** and every agent command, reading ones too, are refused with
 `not_open`. During a check the page says "Checking. The sim is locked until the update has a result."
 
-While a person drives, the gate pings their page every 5 seconds, and at the same time looks whether anything came
-from it in the last 10. So control returns 10 to 15 seconds after a connection is lost, and a page that reconnects
-sooner keeps it.
+While a person drives, the gate pings their page every 5 seconds. When nothing came from it for 15 seconds, control
+returns, which is 10 to 15 seconds after a connection is lost. A page that reconnects sooner keeps it.
 
 The view that drives may end the session. Everybody else who tries gets 409 `person_in_control`. A `person` token can
 still end it with `?force=1` (`torq sim stop --force`), an `agent` token can't. This matters when an agent works in a
@@ -423,7 +430,7 @@ sends input. A person's view may do what its column says, for its own session on
 | `GET /v1/sessions` | own | no | no | `Session[]`, newest first |
 | `GET /v1/sessions/:id` | own | yes | yes | `Session` |
 | `GET /v1/sessions/:id/live` | own, reading only | yes, reading only | yes, with input | WebSocket: "The live connection" |
-| `GET /v1/sessions/:id/files` | own | no | no | Names and sizes of the evidence |
+| `GET /v1/sessions/:id/files` | own | no | no | Names and sizes of the evidence, and for a finished video `startedAt`, `offsetMs` and `seconds` |
 | `GET /v1/sessions/:id/files/*` | own | no | no | One file, with `Range` |
 | `GET /v1/sessions/:id/shots/:name` | own | yes | yes | A screenshot of the check, for the tape |
 | `GET /v1/sessions/:id/picture` | own | yes | yes | The screen as a PNG, at most one second old. During a check the newest of its own screenshots, because nothing may touch the sim then |
@@ -449,6 +456,7 @@ interface Session {
   watchers: number
   createdAt: string
   endsAt: string | null         // the earlier of the two limits
+  endedAt: string | null
   endedBy: string | null
   message: string | null        // why it `failed`
   result: SimResult | null      // simulators.md, "Evidence"
@@ -516,7 +524,7 @@ Text messages on the socket are JSON with a `t`. From the slot:
 | `step` | `{ at, what, detail }`, as `SimResult.steps`. At most 500 |
 | `log` | `{ lines }`, at most 100 lines each, 20 MB in all |
 | `result` | `{ result, crash }`: the check's `SimResult` |
-| `opened` | The app is open and input works |
+| `opened` | The app is open, the first picture of the live stream is sent, and input works. A stream that sends no picture within 30 seconds counts as one that stopped, and is started again |
 | `touch` | `{ x, y }`, when agent-device said where it tapped |
 | `stopped` | `{ turn, daemonEnded }`: "Take over, step by step". `daemonEnded` says that step 4 was needed |
 | `failed` | `{ message }`: the session can't go on |
@@ -525,7 +533,7 @@ From the gate:
 
 | `t` | Content |
 |---|---|
-| `input`, `setting` | As from the page, already allowed |
+| `input` | `{ input }`: a `touch`, `scroll`, `text`, `key` or `setting` as from the page, already allowed |
 | `start-agent` | `{ session }`: start agent-device's daemon for this session. Sent once, when the session is `open` and has its first `session` token or its first agent-device request |
 | `stop-agent` | `{ turn }`: "Take over, step by step" |
 | `free-agent` | A person has given up control |
@@ -534,8 +542,13 @@ From the gate:
 Binary messages from the slot start with one byte: `0x01` and `0x02` as in "The live connection", and `0x03` for a
 screenshot (one byte of name length, the name, the PNG).
 
-If the socket closes after the slot took the first file, the session ends with `slot_died` and the slot ends itself.
-Before that the session stays `starting` ("A session").
+The gate pings the slot every 20 seconds and closes the connection after three without an answer: a slot that hangs
+keeps its connection open. If the socket closes after the slot took the first file, the session ends with `slot_died`
+and the slot ends itself. Before that the session stays `starting` ("A session").
+
+The gate also closes a connection that brings more than 5,000 messages in a second, or says `hello` more than 100 times.
+A real slot sends some 30 pictures a second. Wherever the gate keeps pictures in memory, one counts as 1 KB at least, so
+that millions of tiny ones hit the same limits as a few large ones.
 
 **What the slot reuses.** The check is `runCheck` from `packages/torq-cli/src/sim/check.ts`, unchanged in its steps.
 What that file and `evidence.ts` need for it, all left out by a local check:
@@ -554,7 +567,15 @@ session ends, because the app goes on asking it.
 The slot adds input, settings and the agent's daemon. The emulator is started by `start.sh`, not by `sim/emulator.ts`,
 because it must be another user's process. `torq-sim avd`, run as that user, writes the two files of `sim/sdk/avd.ts`
 for the image in `/sdk`, and the emulator's flags, which come from one function in `sim/emulator.ts` with
-`-dns-server` added.
+`-dns-server` and `-feature` added.
+
+**A slot has no Bluetooth.** `netsimd`, a program next to the emulator, emulates it, and the firewall keeps the emulator
+from every other program. Left as it is, the emulator waits 8 seconds for it at each start, and Android's Bluetooth app
+finds no hardware, crashes twice, and Android puts a "keeps stopping" window over the app under test. So `-feature`
+turns off what `netsimd` does, and the slot disables Android's Bluetooth app (`pm disable-user`) as soon as Android's
+package manager answers, before Android is up. Measured on 2026-12-22 without `netsimd`, two starts each: as it was, 2
+and 3 crashes; with `svc bluetooth disable` after the start, 2 and 2; with the app disabled, none, also after airplane
+mode, and Wi-Fi comes back. Torq's emulator on a developer's own machine has `netsimd` and keeps its Bluetooth.
 
 ## Video
 
@@ -574,14 +595,19 @@ every picture since the last one that stands alone: at 30 a second and one that 
 60. A new viewer gets those first. At 4 million bits a second that is 1 MB. Past 8 MB, which only a faulty slot
 reaches, the gate drops them and a new viewer sees `/picture` until the next one that stands alone.
 
-**A slow viewer** has more than 512 KB waiting. It gets nothing more until those are gone, and then the kept pictures
-again from the one that stands alone, so it ends on the newest. It never slows the others, and the gate always reads
-from the slot, because scrcpy ends a stream nobody reads.
+**A slow viewer** has more than 512 KB of pictures waiting. It gets no more of them until those are gone, and then the
+kept pictures again from the one that stands alone, so it ends on the newest. With another 1 MB of text waiting it
+gets that no more either, and a new `hello` when it has caught up. One that has read nothing for 45 seconds is
+disconnected. A view has 3 connections at most and a token 20; the oldest goes. So it never slows the others or fills
+the gate's memory, and the gate always reads from the slot, because scrcpy ends a stream nobody reads.
 
 **The recording.** The gate feeds the same packets to `Mp4Writer` from `sim/record.ts`. The check's files end with the
 check, so that `torq sim check --host` can download finished ones. After it, the session goes into `session/`. A new
 file begins whenever the picture's size changes and at 100 MB; each is given its index when it is finished, which
-needs the whole file in memory.
+needs the whole file in memory. A file also ends when 32 MB came without a picture that stands alone, because those
+wait in memory, and the next one begins with the next such picture. `videos.json` lists the files with their times as
+they begin and end, so a gate that was killed can finish them. A recording that fails is told on the tape and never
+ends the session.
 
 ## The live connection
 
@@ -599,9 +625,10 @@ Text, to the page:
 
 | `t` | Content |
 |---|---|
-| `hello` | `{ session, you: { view, may: 'watch' \| 'control' }, control, marks, shots, log, now }`. First, and after every reconnect, so the page keeps no state of its own. `log` is left out for watchers |
+| `hello` | `{ session, you: { view, may: 'watch' \| 'control' }, control, settings, marks, shots, log, now }`. First, and after every reconnect, so the page keeps no state of its own. `log` is left out for watchers |
 | `session` | The `Session`, when it changes |
-| `control` | `{ by, you, stopping, name? }` |
+| `control` | `{ by, you, stopping }` |
+| `setting` | `{ name, value }`: one of the sim's settings has another value now |
 | `mark` | One mark of the tape |
 | `log` | `{ lines }`, not for watchers |
 | `touch` | `{ x, y, by }`: where a tap landed, for the ring |
@@ -621,7 +648,8 @@ they are dropped and counted, and 20 in a minute close the connection.
 
 Over 240 input messages a second per view the gate drops `move`, and never `down` or `up`. The page sends one move per
 finger and drawn frame. Every message is read by a parser that refuses unknown fields and numbers out of range. Ping
-every 15 seconds, and every 5 to the person who drives; no answer to two in a row closes the connection.
+every 15 seconds, and every 5 to the person who drives; no answer to two in a row closes the connection. Every
+interval is measured so that a clock that is set back holds nothing up.
 
 The slot remembers which fingers are down and lifts them at `stop-agent`, at `free-agent` and when the video is
 started again. The gate remembers them for each connection, and sends their `up` when it closes or the same view opens
@@ -651,9 +679,11 @@ interface Mark {
 }
 ```
 
-Marks are written to `tape.jsonl` as they come and sent to every view. The same reading command again and again is one
-mark with a count, and after 1,000 marks for reading there are no more of those. Everything else is always marked:
-after 5,000 such marks the session ends as `too_long`. So an agent can't fill the tape to hide what it does next.
+Marks are written to `tape.jsonl` as they come and sent to every view. One that could not be written is written with
+the next. What a person does again and again within a second is one mark, such as `Typed 8 characters`. The same
+reading command again and again is one mark with a count, and after 1,000 marks for reading there are no more of
+those. Everything else is always marked: after 5,000 such marks the session ends as `too_long`. So an agent can't fill
+the tape to hide what it does next.
 
 **What the agent did** comes from the request itself. The gate reads the body of each `/rpc` call (1 MB at most, after
 the token in the header is checked; a token in the body is not accepted) and writes the command's name with its first
@@ -667,7 +697,7 @@ before it connected it uses the check's screenshots. Where it has neither, the s
 
 ```text
 /gate/evidence/7f3k/
-  session.json  tape.jsonl  app.log  crash.txt
+  session.json  tape.jsonl  app.log  crash.txt  videos.json
   check/   result.json  report.html  summary.md  video.mp4  video-2.mp4 …  shots/*.png
   session/ video-1.mp4 …  report.html
 ```
@@ -676,9 +706,10 @@ before it connected it uses the check's screenshots. Where it has neither, the s
     sends is dropped and logged. `result.files` in a slot's result is thrown away and made anew from what the gate
     wrote, because the report reads the files it names.
 *   The gate writes `check/report.html` with the CLI's own `writeReports`, when the result arrives. When the session
-    ends it writes `session/report.html`, the same page for the whole session: its timeline is the tape instead of
-    `result.steps`, with all videos, each at its place in time. A session without a result shows "No check in this
-    session", or the message of one that `failed`, where the result would be.
+    ends it writes `session/report.html`, the same page for the whole session. `torq sim files` makes both again on
+    the developer's machine and never saves the host's, which a stranger could have made. In the session's report, its
+    timeline is the tape instead of `result.steps`, with all videos, each at its place in time. A session without a
+    result shows "No check in this session", or the message of one that `failed`, where the result would be.
 *   **Opening a report in a browser.** `POST /v1/sessions/:id/report` gives an address, `/e/<32 random
     bytes>/session/report.html`, that works for one hour. The report and its videos are served below it with
     `Content-Security-Policy: sandbox allow-scripts`, so a script in it, whoever wrote it, has no origin, no cookie
@@ -693,7 +724,8 @@ before it connected it uses the check's screenshots. Where it has neither, the s
 *   Every 10 minutes, and when a session ends, the gate deletes what is older than 7 days, then the oldest until all
     of it is under 10 GB. `SIM_KEEP_DAYS` and `SIM_KEEP_GB` change them. One session's evidence can reach 2 GB, more
     than an hour of a screen that never stands still; then the session ends as `too_long`.
-*   With less than 2 GB free on its disk the gate takes no file, starts no session, and answers 507 `disk_full`.
+*   With less than 2 GB free on its disk the gate takes no file, starts no session, and answers 507 `disk_full`. Below
+    512 MB it ends the sessions that run, while there is room to write what they leave.
 
 ## The database
 
@@ -935,7 +967,7 @@ As in simulators.md, with these additions:
     `session.watchUrl` is null.
 *   `torq sim open --host` prints and opens its link as soon as the session exists, waits until it is `open`, and
     returns. If the session ends first, it prints why and exits 1.
-*   `torq sim stop --force` ends a session while another person drives. It needs a `person` token.
+*   `torq sim stop --force` ends a session while a person drives. It needs a `person` token.
 *   `torq sim-host token <host> --list` lists the tokens' names, kinds and expiry.
 *   Ctrl+C before a session is `open` ends it. After a `--keep` check has its result the command returns, and the
     session goes on.
@@ -1067,9 +1099,10 @@ evidence has no video until pull request 9 adds the recorder.
 The gate relays, records and lets a person drive. A test client uses it; there is no page and no agent yet, so the
 slot answers `stop-agent` with `stopped` at once.
 
-1.  **`src/sim/host/gate/{control,links,recorder}.ts`** (Create), **`gate/{live,http,auth,sessions,evidence,db}.ts`**
-    (Modify). Pictures and input; the routes for links, `enter`, views, `picture`, `shots`, the report and
-    `/e/<secret>/…`.
+1.  **`src/sim/host/gate/{control,doings,links,recorder,results}.ts`** (Create),
+    **`gate/{live,http,auth,sessions,slots,evidence,tape,db}.ts`** (Modify). Pictures and input; the routes for links,
+    `enter`, views, `picture`, `shots`, the report and `/e/<secret>/…`. **`src/commands/{sim-host,sim-list}.ts`**
+    (Modify): the session's report in `torq sim files`, and `torq sim stop --force`.
 2.  **`src/sim/host/slot/{input,screen,settings}.ts`** (Create), **`slot/{main,run}.ts`**, **`protocol.ts`** (Modify).
 3.  **`src/sim/scrcpy/{server,control}.ts`** (Modify, Create). `control`, and the message formats of v5.1: touch,
     scroll, key, text, clipboard.
@@ -1084,6 +1117,8 @@ slot answers `stop-agent` with `stopped` at once.
     *   `host-live.test.ts`: a late viewer on a still screen, a slow viewer that ends on the last picture, a size
         change, against a recorded stream; the 11th watcher, and a person who comes then; each close code.
     *   `host-report.test.ts`: a session with a check, without one, and with one that `failed`.
+    *   `host-endings.test.ts`: a disk that takes no write, and a gate that is killed or started again, at each point
+        where a session is written. `host-slots.test.ts`: a slot that hangs.
     *   `scrcpy-control.test.ts`: bytes against scrcpy's own test vectors.
 
 ### PR 10: `sim/live-page`

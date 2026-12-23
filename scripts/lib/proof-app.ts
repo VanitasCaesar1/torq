@@ -46,8 +46,8 @@ const EFFECT = `  useEffect(() => {
   }, [])
 `
 
-const RN_APP = `import React, { useEffect } from 'react'
-import { Image, NativeModules, PermissionsAndroid, Text, View } from 'react-native'
+const RN_APP = `import React, { useEffect, useState } from 'react'
+import { Image, NativeModules, PermissionsAndroid, Text, TextInput, View } from 'react-native'
 import { TorqProvider } from 'react-native-torq'
 import { asks, behavior } from './proof'
 
@@ -55,6 +55,7 @@ if (behavior === 'abort-on-load') NativeModules.CrashNow?.abortNow()
 if (behavior === 'kill-on-load') NativeModules.CrashNow?.killNow()
 ${ON_LOAD}
 function Screen() {
+  const [taps, setTaps] = useState(0)
   if (behavior === 'throw-on-render') throw new Error('proof: throw on render')
 ${EFFECT}  useEffect(() => {
     if (asks) void PermissionsAndroid.request('android.permission.POST_NOTIFICATIONS').catch(() => {})
@@ -64,6 +65,10 @@ ${EFFECT}  useEffect(() => {
       <Text style={{ fontSize: 24 }}>Torq proof: {behavior}</Text>
       <Text>{String(globalThis.__torqUpdateId ?? 'embedded')}</Text>
       <Image source={require('./proof.png')} style={{ width: 40, height: 40 }} />
+      <Text style={{ fontSize: 24, padding: 12 }} onPress={() => setTaps(taps + 1)}>
+        Tapped {taps}
+      </Text>
+      <TextInput placeholder="Type here" autoCorrect={false} style={{ fontSize: 24, width: 240 }} />
     </View>
   )
 }
