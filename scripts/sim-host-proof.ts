@@ -274,6 +274,68 @@ await Bun.udpSocket({ port: 8098, socket: { data: (s, _b, port, address) => void
 
 const servers: { stop: (force?: boolean) => unknown }[] = []
 
+async function tapsWhileMoving(client: HostClient, session: string, applicationId: string): Promise<Outcome> {
+  await sh('bring the app to the front', adb('shell', 'monkey', '-p', applicationId, '1'), { cwd: HOST })
+  await Bun.sleep(3000)
+  const move = await shows('Move')
+  const counter = [...(await onScreen())].find(([text]) => /^Tapped \d+$/.test(text))
+  if (counter === undefined) throw new Error('no counter')
+  const typist = await openTypist({ drive: await client.link(session, { kind: 'p', for: null }), launch: { channel: 'chrome' } }) // prettier-ignore
+  const measure = async (name: string): Promise<string> => {
+    const times: number[] = []
+    let missed = 0
+    for (let tap = 0; tap < 40; tap++) {
+      await Bun.sleep(700 + Math.round(Math.random() * 400))
+      const seen = typist.page.evaluate((spot) => {
+        const canvas = document.querySelector<HTMLCanvasElement>('.sim-screen canvas') as HTMLCanvasElement
+        const small = new OffscreenCanvas(120, 40)
+        const context = small.getContext('2d', { willReadFrequently: true }) as OffscreenCanvasRenderingContext2D
+        const look = () => {
+          const [x, y] = [spot.x * canvas.width - 60, spot.y * canvas.height - 20]
+          context.drawImage(canvas, x, y, 120, 40, 0, 0, 120, 40)
+          return context.getImageData(0, 0, 120, 40).data
+        }
+        const before = look()
+        return new Promise<number | null>((done) => {
+          let pressed = 0
+          addEventListener('pointerdown', () => (pressed = performance.now()), { once: true, capture: true })
+          const began = performance.now()
+          const frame = () => {
+            const now = look()
+            let changed = 0
+            for (let at = 0; at < now.length; at += 4)
+              if (Math.abs((now[at + 1] as number) - (before[at + 1] as number)) > 90) changed++
+            if (pressed > 0 && changed > 8) return done(performance.now() - pressed)
+            if (performance.now() - began > 6000) return done(null)
+            requestAnimationFrame(frame)
+          }
+          requestAnimationFrame(frame)
+        })
+      }, counter[1])
+      await Bun.sleep(100)
+      await typist.tap(counter[1])
+      const ms = await seen
+      if (ms === null) missed++
+      else times.push(Math.round(ms))
+    }
+    times.sort((a, b) => a - b)
+    return `${name}: middle ${times[times.length >> 1]} ms, 9 of 10 ${times[Math.floor(times.length * 0.9)]} ms, worst ${times.at(-1)} ms, ${missed} of 40 not seen`
+  }
+  try {
+    await typist.takeOver()
+    const still = await measure('still')
+    await typist.tap(move)
+    await Bun.sleep(2000)
+    const moving = await measure('moving')
+    await typist.tap(move)
+    await typist.handBack()
+    const shown = [...(await onScreen()).keys()].find((text) => text.startsWith('Tapped'))
+    return { got: `${still}; ${moving}; from ${counter[0]} to ${shown}`, problems: [] }
+  } finally {
+    await typist.close()
+  }
+}
+
 async function walls(image: string, applicationId: string): Promise<Outcome> {
   // A neighbour on the slot's own network, and two ports on this machine: on that network's gateway and on its own
   // address. Both are private addresses, so nothing outside the machine can reach them.
@@ -1133,6 +1195,10 @@ try {
       typesText(client, await openSession()),
     )
   if (FRAMEWORK === 'react-native')
+    await proves('M', 'taps while the screen moves', async () =>
+      tapsWhileMoving(client, await openSession(), applicationId),
+    )
+  if (FRAMEWORK === 'react-native')
     await proves('A1', 'an agent drives the sim, and a person takes over from it', async () =>
       agentDrives(app.root, app.torq, token, await openSession()),
     )
@@ -1243,5 +1309,5 @@ if (process.env.GITHUB_STEP_SUMMARY)
   await writeFile(process.env.GITHUB_STEP_SUMMARY, `### sim host, ${FRAMEWORK}\n\n${table}\n`, { flag: 'a' })
 if (failure !== undefined) console.error(failure)
 // A run that stopped early is not a pass.
-const cases = FRAMEWORK === 'react-native' ? 14 : 9
+const cases = FRAMEWORK === 'react-native' ? 15 : 9
 process.exit(failure === undefined && rows.length === cases && rows.every((row) => row.passed) ? 0 : 1)

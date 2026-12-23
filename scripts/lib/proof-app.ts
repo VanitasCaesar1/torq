@@ -85,7 +85,7 @@ const THROWS: Record<string, string> = {
 }
 
 const RN_APP = `import React, { useEffect, useState } from 'react'
-import { Image, NativeModules, PermissionsAndroid, Text, TextInput, View } from 'react-native'
+import { Animated, Image, NativeModules, PermissionsAndroid, Text, TextInput, View } from 'react-native'
 import { TorqProvider } from 'react-native-torq'
 import { asks, behavior } from './proof'
 import { findOrder } from './proofOrders'
@@ -100,7 +100,23 @@ function tell(text) {
   console.log(['Note', text.length, sum, JSON.stringify(text.slice(0, 1000))].join(' '))
 }
 
+function Bar() {
+  const x = React.useRef(new Animated.Value(0)).current
+  useEffect(() => {
+    const loop = Animated.loop(Animated.timing(x, { toValue: 1, duration: 1500, useNativeDriver: false }))
+    loop.start()
+    return () => loop.stop()
+  }, [x])
+  const move = x.interpolate({ inputRange: [0, 1], outputRange: [0, 100] })
+  return (
+    <Animated.View style={{ transform: [{ translateX: move }] }}>
+      <Text style={{ fontSize: 30 }}>▲◆●■</Text>
+    </Animated.View>
+  )
+}
+
 function Screen() {
+  const [moves, setMoves] = useState(false)
   const [taps, setTaps] = useState(0)
   const [note, setNote] = useState('')
   const write = (text) => {
@@ -120,6 +136,12 @@ ${EFFECT}  useEffect(() => {
         Tapped {taps}
       </Text>
       <TextInput placeholder="Type here" autoCorrect={false} style={{ fontSize: 24, width: 240 }} />
+      <View style={{ position: 'absolute', top: 60, right: 8, width: 180 }}>
+        <Text style={{ padding: 8 }} onPress={() => setMoves(!moves)}>
+          Move
+        </Text>
+        {moves ? <Bar /> : null}
+      </View>
       {/* At the top, where Android's keyboard does not cover it, and beside the rest on a screen that lies. */}
       <View style={{ position: 'absolute', top: 60, left: 8, width: 160 }}>
         <Text style={{ fontSize: 18, padding: 8 }} onPress={() => write('')}>
