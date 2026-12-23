@@ -6,28 +6,34 @@ What changed in each version of `torq-cli`, `nitro-ui-torq` and `react-native-to
 
 ## Unreleased
 
-Sims. `torq sim check` tries your update on a real Android build before any user gets it, on an emulator or a phone, and says whether it is healthy. A sim host, a Linux server of your own, runs the emulator for computers that can't, with a live page where you, or an AI agent, can use the app. Android only. Your Torq server needs no upgrade and has no new migration: a check never asks it anything.
+## 0.7.0 - 2026-12-24
+
+Simulators. `torq sim check` tries your update on a real Android build before any user gets it, on an emulator or a phone, and says whether it is healthy. A sim host, a Linux server of your own, runs the emulator for computers that can't, with a live page where you, or an AI agent, can use the app. Android only. In React Native apps on Android, a rollback or `Torq.reload()` that comes while the app is opening should no longer leave the window black; this needs a new store build. `nitro-ui-torq` has no change of its own. No new migration since 0.6.2, and your Torq server needs no upgrade: a check never asks it anything.
 
 ### Added
 
-- CLI: `torq sim check` builds this checkout's update, installs a sim build of the app on an emulator or a phone, publishes the update to a Torq server of its own on the same machine, and says whether it is healthy, was rolled back or refused, or could not be decided, and why. It reads no signing key of yours and publishes nothing. It records the screen, keeps the app's log and any crash record, and writes `report.html` and `summary.md`. `--also` tries the rollback, dark mode, large text, landscape and no network after a healthy result, and `--then` runs a command while the app is open. See [Simulators](https://torq.vestapowered.in/docs/sims/) (docs/designs/simulators.md)
-- CLI: `torq sim build` makes the sim build, an Android Release build that trusts only a key made for it and asks only `127.0.0.1` for updates. `torq binaries register`, `torq submit upload` and `torq build` refuse one
-- CLI: on x86_64 Linux, `torq sim doctor` says whether a machine can run an Android emulator, and `torq sim setup` downloads Google's, pinned, after its licence is accepted. `torq sim check` without `--serial` starts one and stops it at the end, `--keep` leaves it running, and `torq sim list` and `torq sim stop` show and end them. The next run removes what a killed one left
-- CLI: `torq publish --require-check <result.json>` publishes only when that `torq sim check` passed and was of the Android update being published, and refuses anything else before it signs or sends
-- CLI: `torq sim-host init`, `add`, `list`, `remove` and `token` set up a sim host, a Linux machine of your own with KVM that runs the emulator in Docker from the `torq-sim` image, and `torq sim check --host <name>` runs the check there. The update is built and signed on your machine, and its keys stay there. `torq sim list`, `stop`, `files` and `doctor --host` work with its sessions, and the host records them. See [Sim host](https://torq.vestapowered.in/docs/sim-host/) (docs/designs/sim-host.md)
-- CLI: `torq sim open` opens the live page of a sim on a host, where you see the screen as it moves and can take over, and `torq sim share` prints a link with which others can watch
-- CLI: `torq sim agent` lets an AI agent use a sim on a host with agent-device: it prints a token for that one session and what to run with it, as commands and as an MCP entry. A person can take over at any time. See [Sims for agents](https://torq.vestapowered.in/docs/sims-for-agents/)
+- CLI: `torq sim check` builds this checkout's update, installs a sim build of the app on an emulator or a phone, publishes the update to a Torq server of its own on the same machine, and says whether it is healthy, was rolled back or refused, or could not be decided, and why. It reads no signing key of yours and publishes nothing. It records the screen, keeps the app's log and any crash record, and writes `report.html` and `summary.md`. `--also` tries the rollback, dark mode, large text, landscape and no network after a healthy result, and `--then` runs a command while the app is open. See [Simulators](https://torq.vestapowered.in/docs/sims/) (docs/designs/simulators.md) (#347)
+- CLI: `torq sim build` makes the sim build, an Android Release build that trusts only a key made for it and asks only `127.0.0.1` for updates. `torq binaries register`, `torq submit upload` and `torq build` refuse one. `sim.keystore` and `sim.alias` in `torq.json` may name the keystore that signs it (#346)
+- CLI: on x86_64 Linux, `torq sim doctor` says whether a machine can run an Android emulator, and `torq sim setup` downloads Google's, pinned, after its licence is accepted. `torq sim check` without `--serial` starts one and stops it at the end, `--keep` leaves it running, and `torq sim list` and `torq sim stop` show and end them. The next run removes what a killed one left (#348)
+- CLI: `torq publish --require-check <result.json>` publishes only when that `torq sim check` passed and was of the Android update being published, and refuses anything else before it signs or sends (#350)
+- CLI: `torq sim-host init`, `add`, `list`, `remove` and `token` set up a sim host, a Linux machine of your own with KVM that runs the emulator in Docker from the `torq-sim` image, and `torq sim check --host <name>` runs the check there. The update is built and signed on your machine, and its keys stay there. `torq sim list`, `stop`, `files` and `doctor --host` work with its sessions, and the host records them. See [Sim host](https://torq.vestapowered.in/docs/sim-host/) (docs/designs/sim-host.md) (#352)
+- CLI: `torq sim open` opens the live page of a sim on a host, where you see the screen as it moves and can take over, and `torq sim share` prints a link with which others can watch (#355)
+- CLI: `torq sim agent` lets an AI agent use a sim on a host with agent-device: it prints a token for that one session and what to run with it, as commands and as an MCP entry. A person can take over at any time. See [Sims for agents](https://torq.vestapowered.in/docs/sims-for-agents/) (#356)
+
+### Changed
+
+- CLI: every command now replaces Torq tokens and bearer tokens in what it prints with `***`, also ones it did not read itself (#347)
+- CLI: the package grows from about 1.3 MB to about 2.3 MB, mostly for the screen recorder of `torq sim check` (#349)
 
 ### Fixed
 
-- react-native-torq: on Android, the app's window could stay black after a rollback or `Torq.reload()` that came while the app was still opening, until the user closed the app. The restart now has a task of its own, waits for the old process to end, and stays on screen as an empty page in the app's background until the app covers it (docs/designs/react-native.md, "Reload"). A restart now ends the app's services as a swipe from recent apps does, and `Torq.reload()` returns `false` while the user has pinned the app to the screen. On Android 7.0 to 8.0 a restart ends a kiosk's lock, so call `startLockTask()` in `onResume` ([The Android restart](https://torq.vestapowered.in/docs/react-native#the-android-restart)). It needs a new store build, and installing a new version of `react-native-torq` changes the fingerprint on iOS as well as Android, as always; to keep updating the builds you have, upgrade only `torq-cli` (#359)
-- CLI: `torq move` in a place without a terminal says how to give the account id or the key, instead of naming `torq login --token-stdin`
-- CLI: on Linux, `torq console` no longer waits until the browser it started is closed, and a Ctrl+C no longer closes that browser
+- react-native-torq: on Android, the app's window could stay black after a rollback or `Torq.reload()` that came while the app was still opening, until the user closed the app. The restart now has a task of its own, waits for the old process to end, and stays on screen as an empty page in the app's background until the app covers it (docs/designs/react-native.md, "Reload"). A restart now ends the app's services as a swipe from recent apps does, and `Torq.reload()` returns `false` while the user has pinned the app to the screen, and a rollback then ends the app without starting it again. On Android 7.0 to 8.0 a restart ends a kiosk's lock, so call `startLockTask()` in `onResume` ([The Android restart](https://torq.vestapowered.in/docs/react-native#the-android-restart)). It needs a new store build, and installing a new version of `react-native-torq` changes the fingerprint on iOS as well as Android, as always; to keep updating the builds you have, upgrade only `torq-cli` (#359)
+- CLI: `torq move` in a place without a terminal says how to give the account id or the key, instead of naming `torq login --token-stdin` (#357)
+- CLI: on Linux, `torq console` and `torq login` no longer wait until the browser they started is closed, and a Ctrl+C no longer closes that browser (#361)
 
 ### Internal
 
-- CLI: the bundle builders return a hash of the app's code without the release id line and take a `prelude`, and `publish`'s manifest signing and asset upload can be called from another command
-- CLI: the package grows by about 1 MB for the screen recorder
+- CLI: the bundle builders return a hash of the app's code without the release id line and take a `prelude`, and `publish`'s manifest signing and asset upload can be called from another command (#345)
 
 ## 0.6.2 - 2026-12-21
 

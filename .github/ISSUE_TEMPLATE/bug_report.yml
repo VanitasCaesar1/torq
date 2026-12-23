@@ -35,7 +35,7 @@ body:
     attributes:
       label: Versions
       description: torq-cli, nitro-ui-torq, NitroUI and Bun.
-      placeholder: torq-cli 0.6.2, nitro-ui-torq 0.6.2 or react-native-torq 0.6.2, nitro-ui 0.3.0, bun 1.4.5
+      placeholder: torq-cli 0.7.0, nitro-ui-torq 0.7.0 or react-native-torq 0.7.0, nitro-ui 0.3.0, bun 1.4.5
     validations:
       required: true
   - type: dropdown

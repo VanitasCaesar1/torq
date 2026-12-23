@@ -1,6 +1,6 @@
 {
   "name": "torq-rn-fingerprint",
-  "version": "0.6.2",
+  "version": "0.7.0",
   "private": true,
   "description": "The native fingerprint of a React Native project: Torq's framework id for React Native apps.",
   "license": "MIT",
