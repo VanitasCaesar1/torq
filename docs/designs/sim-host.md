@@ -602,6 +602,13 @@ package manager answers, before Android is up. Measured on 2026-12-22 without `n
 and 3 crashes; with `svc bluetooth disable` after the start, 2 and 2; with the app disabled, none, also after airplane
 mode, and Wi-Fi comes back. Torq's emulator on a developer's own machine has `netsimd` and keeps its Bluetooth.
 
+**A slot has one DHCP client.** Google's images run a client of their own on the Wi-Fi (`dhcpclient_wifi`), beside
+Android's. When it is the first to get the address, Android sets the same address anew a moment later, and the kernel
+drops the routes that Android made in between. Android does not make them again, so the sim has no internet. Android then
+gives up that Wi-Fi for good, and after offline and back the sim has no network at all. So the slot ends that service
+(`ctl.stop`) before the Wi-Fi is up. Measured on 2026-12-23 with new sims that each went offline and back: as it was, 1 of
+36 never came online; with the service ended, none of 36.
+
 ## Video
 
 scrcpy's server 5.1 is started through `sim/scrcpy/server.ts`, which gains `control`.
