@@ -1480,15 +1480,28 @@ export async function settle(page: Page): Promise<void> {
 }
 
 /**
- * Waits until nothing fades or moves any more, except what never ends. The first page of a browser that has just started
- * draws so slowly that a fixed wait ends in the middle of a dialog's fade, where axe finds too little contrast.
+ * Waits until nothing fades or moves any more, except what never ends, and until that is drawn. The first page of a
+ * browser that has just started can take a second to draw one frame. A fade then ends by the clock while its styles are
+ * still those of its first frame, where axe finds too little contrast. So this waits for frames: an
+ * `IntersectionObserver` answers in the next one. `requestAnimationFrame` does not, because `fixClock` replaces it.
  */
 const still = (page: Page) =>
-  page.waitForFunction(() =>
-    document.getAnimations().every((one) => {
-      return one.playState !== 'running' || one.effect?.getComputedTiming().endTime === Infinity
-    }),
-  )
+  page.evaluate(async () => {
+    const drawn = () =>
+      new Promise<void>((done) => {
+        new IntersectionObserver((_, observer) => {
+          observer.disconnect()
+          done()
+        }).observe(document.documentElement)
+      })
+    const moving = () =>
+      document
+        .getAnimations()
+        .some((one) => one.playState === 'running' && one.effect?.getComputedTiming().endTime !== Infinity)
+    do await drawn()
+    while (moving())
+    await drawn()
+  })
 
 export async function open(page: Page, screen: Screen): Promise<void> {
   const context = page.context()
