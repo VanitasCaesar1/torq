@@ -261,7 +261,7 @@ async function remove(ctx: Context, parsed: ParsedCommand, deps: HostDeps): Prom
       ? `Do that through a host saved over SSH: \`torq sim-host token <ssh host> --revoke ${token}\` (\`--list\` shows the names)`
       : `To revoke it: ${revokeOverSsh(host, token)}`
   ctx.out(
-    `Its token${host.tokenName === null ? '' : ` ${host.tokenName}`} still works on the host until it expires or is revoked. ${how}`,
+    `Unless you revoked it, its token${host.tokenName === null ? '' : ` ${host.tokenName}`} still works on the host until it expires. ${how}`,
   )
 }
 
