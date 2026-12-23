@@ -5,7 +5,13 @@ const KEYCODE = 0
 const TEXT = 1
 const TOUCH = 2
 const SCROLL = 3
+const GET_CLIPBOARD = 8
 const CLIPBOARD = 9
+/** Android's copy key, for `GET_CLIPBOARD`. */
+const COPY_KEY = 1
+/** The types of the server's own messages. */
+const DEVICE_CLIPBOARD = 0
+const DEVICE_ACK = 1
 
 /** Android's `KeyEvent` and `MotionEvent` actions. A key has no move. */
 export const ACTION = { down: 0, up: 1, move: 2 } as const
@@ -18,8 +24,6 @@ export interface Position {
   height: number
 }
 
-/** The most bytes of one text message. A longer text goes by the clipboard. */
-export const TEXT_BYTES = 300
 /** A wheel scrolls this many steps at most in one message. */
 const SCROLL_STEPS = 16
 
@@ -90,7 +94,10 @@ export function scrollMessage(scroll: Position & { hscroll: number; vscroll: num
   return bytes
 }
 
-/** Sets the sim's clipboard and, with `paste`, pastes it. With sequence 0 the server sends no answer. */
+/**
+ * Sets the sim's clipboard and, with `paste`, pastes it. With another sequence than 0 the server answers once the
+ * clipboard is set and the paste key is queued (`DeviceMessage.TYPE_ACK_CLIPBOARD`).
+ */
 export function clipboardMessage(clipboard: { sequence: bigint; paste: boolean; text: string }): Uint8Array {
   const data = new TextEncoder().encode(clipboard.text)
   const { bytes, view } = message(CLIPBOARD, 14 + data.length)
@@ -99,4 +106,60 @@ export function clipboardMessage(clipboard: { sequence: bigint; paste: boolean; 
   view.setUint32(10, data.length)
   bytes.set(data, 14)
   return bytes
+}
+
+/**
+ * Asks for the sim's clipboard, only to learn when the app is done with the input before this. The server presses the
+ * copy key first and waits until the app has handled it, and an app handles its keys in order. A text field without a
+ * selection copies nothing.
+ */
+export const askClipboardMessage = (): Uint8Array => new Uint8Array([GET_CLIPBOARD, COPY_KEY])
+
+/** What the server says about input: the clipboard of this sequence is set, or here is the clipboard that was asked. */
+export type Answer = { t: 'set'; sequence: bigint } | { t: 'clipboard' }
+
+/**
+ * Reads what the server sends back about input (DeviceMessageWriter.java). A clipboard's text is passed over and not
+ * kept: only that the answer came matters. After a message it does not know, it reads nothing more: no length says
+ * where the next one begins.
+ */
+export class AnswerReader {
+  private rest = new Uint8Array(0)
+  /** Bytes of a message that are passed over as they come. */
+  private skip = 0
+  private lost = false
+
+  feed(chunk: Uint8Array): Answer[] {
+    const answers: Answer[] = []
+    if (this.lost) return answers
+    const bytes = new Uint8Array(this.rest.length + chunk.length)
+    bytes.set(this.rest)
+    bytes.set(chunk, this.rest.length)
+    const view = new DataView(bytes.buffer)
+    let at = 0
+    for (;;) {
+      const passed = Math.min(this.skip, bytes.length - at)
+      at += passed
+      this.skip -= passed
+      const left = bytes.length - at
+      if (left === 0) break
+      const type = bytes[at]
+      if (type === DEVICE_CLIPBOARD) {
+        if (left < 5) break
+        this.skip = view.getUint32(at + 1)
+        answers.push({ t: 'clipboard' })
+        at += 5
+      } else if (type === DEVICE_ACK) {
+        if (left < 9) break
+        answers.push({ t: 'set', sequence: view.getBigUint64(at + 1) })
+        at += 9
+      } else {
+        this.lost = true
+        at = bytes.length
+        break
+      }
+    }
+    this.rest = bytes.slice(at)
+    return answers
+  }
 }

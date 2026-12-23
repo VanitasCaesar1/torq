@@ -7,6 +7,7 @@ import { connect, type Socket } from 'node:net'
 import { sha256Hex } from 'torq-protocol'
 import { CliError } from '../../errors'
 import type { AdbProgram } from '../adb'
+import { AnswerReader, type Answer } from './control'
 import { StreamReader, type StreamItem } from './packets'
 
 export const SCRCPY_VERSION = '5.1'
@@ -26,6 +27,8 @@ export interface VideoOptions {
   /** How long to wait for the server's first byte. A sim that freezes takes the connection and never answers. */
   answerMs?: number
   onItem: (item: StreamItem) => void
+  /** What the server says about input. */
+  onAnswer?: (answer: Answer) => void
   /** Called once when the stream ends by itself or breaks. Not called by `stop`. */
   onEnd: (error: Error | null) => void
 }
@@ -123,8 +126,10 @@ export async function startVideo(options: VideoOptions): Promise<Video> {
   })
   socket.on('error', (error) => end(error))
   socket.on('close', () => end(null))
-  // What the server says about input is read and dropped.
-  control?.on('data', () => undefined)
+  const answers = new AnswerReader()
+  control?.on('data', (chunk: Buffer) => {
+    for (const answer of answers.feed(chunk)) if (!stopped) options.onAnswer?.(answer)
+  })
   control?.on('error', (error) => end(error))
   control?.on('close', () => end(null))
   // Either may have broken while the other was opened.

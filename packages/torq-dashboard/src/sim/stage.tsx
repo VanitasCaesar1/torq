@@ -189,7 +189,8 @@ export function Stage({
       event.preventDefault()
       return leave()
     }
-    if (event.nativeEvent.isComposing) return
+    // 229 is a key the input method took. Safari sends the Enter that ends a composition when it has ended already.
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return
     const input = keyInput(event)
     // Text comes from the field, which also takes a phone's keyboard, composed text and a paste.
     if (input === null || input.t === 'text') return
@@ -271,7 +272,8 @@ function Typing({
     reset(field)
     // An undo would give back what was sent already.
     if (!driving || kind.startsWith('history')) return
-    for (const message of typed(value)) send(message)
+    const pasted = kind === 'insertFromPaste' || kind === 'insertFromDrop'
+    for (const message of typed(value, pasted)) send(message)
   }
   return (
     <textarea

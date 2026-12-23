@@ -104,10 +104,9 @@ describe('input', () => {
     const made = sim()
     const texts = ['hello', 'नमस्ते', 'ok 👍', 'two\nlines']
     for (const text of texts) made.input.apply({ t: 'text', text } satisfies Input)
-    expect(made.written).toEqual([
-      textMessage('hello'),
-      ...texts.slice(1).map((text) => clipboardMessage({ sequence: 0n, paste: true, text })),
-    ])
+    expect(made.written).toEqual([textMessage('hello'), clipboardMessage({ sequence: 1n, paste: false, text: 'नमस्ते' })])
+    // The other two wait for the app to read that one.
+    made.input.close()
   })
 })
 
@@ -172,6 +171,7 @@ function screen(firstPictureMs?: number) {
     send: (message) => sent.push(message),
     onOpened: () => told.push('opened'),
     onStarted: () => told.push('started'),
+    onAnswer: (answer) => told.push(answer.t === 'set' ? `set ${answer.sequence}` : answer.t),
     onFailed: (message) => told.push(message),
     ...(firstPictureMs === undefined ? {} : { firstPictureMs }),
   })
@@ -183,6 +183,17 @@ function screen(firstPictureMs?: number) {
 const settled = () => Bun.sleep(1)
 
 describe('the screen', () => {
+  test('passes on the answers of the live stream only', async () => {
+    const made = screen()
+    await made.screen.live()
+    const first = made.last()
+    first.options.onAnswer?.({ t: 'set', sequence: 1n })
+    await made.screen.live()
+    first.options.onAnswer?.({ t: 'set', sequence: 2n })
+    made.last().options.onAnswer?.({ t: 'clipboard' })
+    expect(made.told).toEqual(['set 1', 'clipboard'])
+  })
+
   test('sends one settings message for each config, with its size, and then the pictures', async () => {
     const made = screen()
     await made.screen.live()

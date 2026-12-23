@@ -2,6 +2,7 @@
 // through here.
 import type {
   ControlState,
+  DroppedInput,
   LiveMessage,
   Mark,
   RefusedInput,
@@ -36,7 +37,7 @@ export interface State {
   skew: number
   /** When the connection was lost, on this clock. */
   lostAt: number | null
-  refused: { why: RefusedInput; at: number } | null
+  refused: { why: RefusedInput | DroppedInput; at: number } | null
 }
 
 export const START: State = {

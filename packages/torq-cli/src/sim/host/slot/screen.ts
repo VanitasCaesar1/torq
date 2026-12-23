@@ -2,6 +2,7 @@
 // which takes input too. Its pictures go to the gate as they come.
 import type { AdbProgram } from '../../adb'
 import { ENCODER } from '../../record'
+import type { Answer } from '../../scrcpy/control'
 import type { StreamItem } from '../../scrcpy/packets'
 import type { startVideo, Video } from '../../scrcpy/server'
 import { encodePicture, encodeSettings, LIMITS } from '../protocol'
@@ -26,6 +27,8 @@ export interface ScreenOptions {
   onOpened: () => void
   /** A live stream has its size: the first one, or one that started again. */
   onStarted: () => void
+  /** What scrcpy's server says about the input of the live stream. */
+  onAnswer: (answer: Answer) => void
   /** The live stream could not be kept up. */
   onFailed: (message: string) => void
   firstPictureMs?: number
@@ -110,6 +113,9 @@ export class Screen {
           ...{ serial, adb, jar, control: live },
           ...(live ? LIVE_ENCODER : ENCODER),
           onItem: (item) => this.item(stream, item),
+          onAnswer: (answer) => {
+            if (this.stream === stream) this.options.onAnswer(answer)
+          },
           onEnd: (error) => this.ended(stream, 'The video stopped', error?.message ?? 'the sim closed it'),
         })
         // It was stopped or replaced while it started: the work that did that stops it.
