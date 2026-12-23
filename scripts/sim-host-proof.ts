@@ -27,7 +27,7 @@ import { GATE_PORT, SLOT_PORT } from '../packages/torq-cli/src/sim/host/protocol
 import type { SimResult } from '../packages/torq-cli/src/sim/types'
 import { openTypist, playReport, useLivePage, type Typist } from '../packages/torq-dashboard/tests/live-page'
 import { closeViewers, openViewer } from './lib/live-viewer'
-import { createProofApp, type ProofCode, type ProofFramework } from './lib/proof-app'
+import { createProofApp, type ProofApp, type ProofCode, type ProofFramework } from './lib/proof-app'
 
 const { values } = parseArgs({
   options: { framework: { type: 'string', default: 'react-native' }, work: { type: 'string' } },
@@ -375,6 +375,83 @@ async function walls(image: string, applicationId: string): Promise<Outcome> {
   if (answers(box.out).get('name-lookup') !== 'no') problems.push('box can look up a name')
   if (answers(other.out).get('name-lookup') !== 'no') problems.push('another user can look up a name')
   return { got: `${shut.length} addresses shut for the app, box and another user`, problems }
+}
+
+// ---- What the host holds ------------------------------------------------------------------------------------------
+
+/** Which of the words each file in these folders holds, also in a file that is a gzip. Another user's folder is named. */
+const searchProgram = (folders: string[], words: string[]): string => `
+const { closeSync, openSync, readdirSync, readSync } = require('node:fs')
+const words = ${JSON.stringify(words)}
+const buffer = Buffer.alloc(16 << 20)
+let files = 0
+const look = (path, bytes) => { for (const word of words) if (bytes.includes(word)) console.log('holds', word.replaceAll(' ', '_'), path) }
+const read = (path) => {
+  const file = openSync(path)
+  try {
+    let at = 0
+    for (;;) {
+      const size = readSync(file, buffer, 0, buffer.length, at)
+      if (at === 0 && size > 2 && buffer[0] === 0x1f && buffer[1] === 0x8b && size < buffer.length)
+        look(path, Buffer.from(Bun.gunzipSync(new Uint8Array(buffer.subarray(0, size)))))
+      look(path, buffer.subarray(0, size))
+      if (size < buffer.length) break
+      at += size - 64
+    }
+  } finally {
+    closeSync(file)
+  }
+  files++
+}
+const walk = (folder) => {
+  for (const entry of readdirSync(folder, { withFileTypes: true })) {
+    const path = folder + '/' + entry.name
+    look(path + ' (its name)', Buffer.from(entry.name))
+    try {
+      if (entry.isDirectory()) walk(path)
+      else if (entry.isFile()) read(path)
+    } catch (error) {
+      if (error.code !== 'ENOENT') console.log('unread', error.code ?? error.message, path)
+    }
+  }
+}
+${JSON.stringify(folders)}.forEach(walk)
+console.log('files', files)
+`
+
+/** The app's source has these names, and the update's map. Neither is sent, so no file on the host may hold one. */
+async function holdsNoSource({ files, says }: ProofApp['onlyInSource']): Promise<Outcome> {
+  const places: [string, string[], string[]][] = [
+    ['the gate', compose('exec', '-T', 'gate'), ['/gate', '/tmp']],
+    ['box', inSlot(2002), ['/data/box', '/data/share', '/tmp', '/dev/shm']],
+    ['the emulator', inSlot(2001), ['/data/emu', '/tmp', '/dev/shm']],
+  ]
+  /** The files each could not read. The two users of the slot share some folders, and one's file may be shut to the other. */
+  const unread: string[][] = []
+  const problems: string[] = []
+  const counts: string[] = []
+  let seen = 0
+  for (const [who, prefix, folders] of places) {
+    const program = searchProgram(folders, [...files, says])
+    const lines = (await sh(`what ${who} holds`, [...prefix, 'bun', '-e', program], { cwd: HOST })).trim().split('\n')
+    const held = lines.filter((line) => line.startsWith('holds '))
+    const said = held.filter((line) => line.startsWith(`holds ${says.replaceAll(' ', '_')} `))
+    seen += said.length
+    problems.push(...held.filter((line) => !said.includes(line)).map((line) => `${who} ${line}`))
+    unread.push(lines.filter((line) => line.startsWith('unread ')))
+    const count = lines.find((line) => /^files \d+$/.test(line))?.slice(6)
+    if (count === undefined || count === '0') problems.push(`${who}: no file was read`)
+    counts.push(`${count} of ${who}`)
+  }
+  const [gate = [], box = [], emulator = []] = unread
+  const shared = (line: string): boolean => / \/(tmp|dev\/shm)\//.test(line)
+  const nobody = [...box, ...emulator].filter((line, n, all) => !shared(line) || all.indexOf(line) !== n)
+  problems.push(...[...gate, ...nobody].map((line) => `nobody read a file: ${line}`))
+  const logs = await sh('what the host printed', compose('logs', '--no-color'), { cwd: HOST })
+  problems.push(...files.filter((name) => logs.includes(name)).map((name) => `the host's log holds ${name}`))
+  // The update's own text is there, so the search would have found a name.
+  if (seen === 0) problems.push(`no file holds "${says}", so the search shows nothing`)
+  return { got: `no name of a source file in ${counts.join(', ')} files, which hold the update's text ${seen} times`, problems } // prettier-ignore
 }
 
 // ---- What runs in the slot ----------------------------------------------------------------------------------------
@@ -1001,9 +1078,24 @@ try {
     return one
   })
 
+  /** What is wrong about the place that a check's explanation ends with. */
+  const place = async (behavior: string, { result, problems }: Awaited<ReturnType<typeof check>>): Promise<void> => {
+    console.log(`  ${result.explanation}`)
+    const wrong = await app.wrongPlace(behavior, result.explanation)
+    if (wrong !== null) problems.push(wrong)
+  }
+
+  await proves('H9', 'an error thrown late has its line in the source, which the host never gets', async () => {
+    const one = await check('H9', { behavior: 'throw-late' }, 'rolled_back/js_error', 2)
+    await place('throw-late', one)
+    const { got, problems } = await holdsNoSource(app.onlyInSource)
+    return { got: `${one.got}, ${got}`, problems: [...one.problems, ...problems] }
+  })
+
   await proves('H2', 'a second check replaces the open session', async () => {
     const one = await check('H2', { behavior: 'throw-on-render' }, 'rolled_back/js_error', 2)
     second = one.session
+    await place('throw-on-render', one)
     if (first === null) one.problems.push('there was no first session')
     else {
       const before = await client.session(first)
@@ -1143,5 +1235,5 @@ if (process.env.GITHUB_STEP_SUMMARY)
   await writeFile(process.env.GITHUB_STEP_SUMMARY, `### sim host, ${FRAMEWORK}\n\n${table}\n`, { flag: 'a' })
 if (failure !== undefined) console.error(failure)
 // A run that stopped early is not a pass.
-const cases = FRAMEWORK === 'react-native' ? 13 : 8
+const cases = FRAMEWORK === 'react-native' ? 14 : 9
 process.exit(failure === undefined && rows.length === cases && rows.every((row) => row.passed) ? 0 : 1)

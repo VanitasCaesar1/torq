@@ -38,6 +38,8 @@ interface Case {
   args?: string[]
   /** What the explanation must hold. */
   says?: string
+  /** The explanation must end with the line of the app's own code that throws. */
+  place?: boolean
 }
 
 const ok: ProofCode = { behavior: 'ok' }
@@ -60,8 +62,24 @@ const CASES: Case[] = [
     want: 'rolled_back/js_error',
     exitCode: 2,
     says: 'proof: throw on render',
+    place: true,
   },
-  { id: 'B3', what: 'throws at 3 seconds', update: broken('throw-at-3s'), want: 'rolled_back/js_error', exitCode: 2 },
+  {
+    id: 'B3',
+    what: 'throws at 3 seconds',
+    update: broken('throw-at-3s'),
+    want: 'rolled_back/js_error',
+    exitCode: 2,
+    place: true,
+  },
+  {
+    id: 'B7',
+    what: 'throws an error class of its own after 1.5 seconds, each in its own file',
+    update: broken('throw-late'),
+    want: 'rolled_back/js_error',
+    exitCode: 2,
+    place: true,
+  },
   {
     id: 'B4',
     what: 'aborts in native code',
@@ -266,6 +284,11 @@ async function missingEvidence(result: SimResult, out: string, one: Case): Promi
   if (size('report.html') < size('video.mp4')) missing.push('the report does not hold the video')
   if (one.id === 'B4' && !result.files.includes('crash.txt')) missing.push('there is no crash record')
   if (one.says !== undefined && !result.explanation.includes(one.says)) missing.push(`it says "${result.explanation}"`)
+  if (one.place === true) {
+    const wrong = await app.wrongPlace(one.update.behavior, result.explanation)
+    if (wrong !== null) missing.push(wrong)
+    else console.log(`  ${result.explanation}`)
+  }
   const problems = result.steps.filter(({ what }) => /^(No |The video is not|Could not)/.test(what))
   missing.push(...problems.map(({ what, detail }) => `${what}: ${detail}`))
   missing.push(...result.extras.filter((extra) => !extra.passed).map((extra) => `${extra.name}: ${extra.detail}`))
