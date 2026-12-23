@@ -10,6 +10,7 @@ What changed in each version of `torq-cli`, `nitro-ui-torq` and `react-native-to
 
 - react-native-torq: on Android, the app's window could stay black after a rollback or `Torq.reload()` that came while the app was still opening, until the user closed the app. The restart now has a task of its own, waits for the old process to end, and stays on screen as an empty page in the app's background until the app covers it (docs/designs/react-native.md, "Reload"). A restart now ends the app's services as a swipe from recent apps does, and `Torq.reload()` returns `false` while the user has pinned the app to the screen. On Android 7.0 to 8.0 a restart ends a kiosk's lock, so call `startLockTask()` in `onResume` ([The Android restart](https://torq.vestapowered.in/docs/react-native#the-android-restart)). It needs a new store build, and installing a new version of `react-native-torq` changes the fingerprint on iOS as well as Android, as always; to keep updating the builds you have, upgrade only `torq-cli` (#359)
 - CLI: `torq move` in a place without a terminal says how to give the account id or the key, instead of naming `torq login --token-stdin`
+- CLI: on Linux, `torq console` no longer waits until the browser it started is closed, and a Ctrl+C no longer closes that browser
 
 ### Internal
 

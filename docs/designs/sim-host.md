@@ -1027,6 +1027,13 @@ As in simulators.md, with these additions:
     none of the agent's sessions.
 *   `torq sim stop --force` ends a session while a person drives. It needs a `person` token.
 *   `torq sim-host token <host> --list` lists the tokens' names, kinds and expiry.
+*   A link that gives control is no argument of any process: every account on a machine can read those, and the first to
+    use the link has it. On macOS, `osascript` reads it from standard input. On Linux the browser gets a file of mode
+    0600, `.torq/sim/open-<random>.html`, which leads to the link, as Jupyter does. The file is not in `/tmp`, which a
+    Firefox from Snap can not read, and is removed after 2 minutes, or by the next `open`. In WSL, on a Chromebook, under
+    VS Code on another machine and on Windows the browser may not see that file, so the link itself is the argument.
+    The command waits for the opener, not for the browser: 3 seconds at most, as `xdg-open` runs a browser in its own
+    foreground where it knows no desktop. A Ctrl+C or a terminal that closes ends neither.
 *   Ctrl+C before a session is `open` ends it. After a `--keep` check has its result the command returns, and the
     session goes on.
 *   The CLI finds a session by `vps/7f3k`, or by `7f3k` when the checkout knows one host.
@@ -1036,8 +1043,8 @@ As in simulators.md, with these additions:
 *   A host with another `protocol` is refused, with the side to update named.
 
 **SSH** is the system's `ssh`, with the user's own configuration: `ssh -N -L <folder>/s:127.0.0.1:7788 -o
-ExitOnForwardFailure=yes -o ClearAllForwardings=no -o ControlMaster=no -o ControlPath=none -o ServerAliveInterval=15 -o
-LogLevel=ERROR <target>`.
+IgnoreUnknown=* -o ForkAfterAuthentication=no -o ExitOnForwardFailure=no -o ClearAllForwardings=no -o ControlMaster=no
+-o ControlPath=none -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -o LogLevel=ERROR <target>`.
 
 Torq's own process holds the port on 127.0.0.1 from before `ssh` starts until the tunnel ends, and `ssh` forwards a
 unix socket instead of a port. So another account on the same machine can neither take the port, which would give it the
@@ -1046,18 +1053,51 @@ new folder of mode 0700 for its socket, in the temporary folder, or in `/tmp` wh
 socket or holds a character `ssh` reads as its own. Each connection to the port is passed on to the socket of the `ssh`
 that runs; with none, it is closed unread. Those that are open are closed when `ssh` ends. The options keep the user's
 config from dropping the forward or handing it to a `ControlMaster`'s process, so Torq's `ssh` signs in for itself.
+They keep it from going to the background too, where Torq could not end it. `ssh` before 8.7 does not know that option,
+and takes only the first `IgnoreUnknown` it reads, so Torq's names every word: with one word, a config that has its own
+`IgnoreUnknown` would no longer be read. `ExitOnForwardFailure` is off because it also counts the config's own
+`LocalForward`, whose port another `ssh` to the server may hold: the command's own, when a tunnel that stays starts
+beside it. When `ssh` says that it can not make Torq's socket, Torq ends it and says so.
 `ssh` writes a note about `TCP_NODELAY` for each connection to a socket, which Torq leaves out of what it passes on.
-Torq waits up to 2 minutes for the socket to accept, and then 15 seconds for `/v1/health` through it.
+Torq waits up to 2 minutes for the socket to accept, and then 15 seconds for `/v1/health` through it. SIGINT, SIGTERM
+and SIGHUP end `ssh` with the command, except a Ctrl+C that the command uses to end its session first. A command that
+gets SIGKILL can not, and its `ssh` would go on for good. So the folder of each socket holds a file `owner`, which names
+the process that started `ssh` and the `ssh`, both by pid and start time. Every command first looks at the folders of
+its own account in the temporary folder, ends an `ssh` whose owner is gone, and removes its folder.
+
+The commands Torq runs on the server (`torq-sim token`, `SIM_BLOCK`) go through `ssh -T -o IgnoreUnknown=*
+-o ForkAfterAuthentication=no -o RemoteCommand=none -o ClearAllForwardings=yes <target> <command>`: with a
+`RemoteCommand` in the user's config, or a forward whose port is taken, `ssh` would refuse them.
+
+Requests to `127.0.0.1` go past the proxy that `http_proxy` names, which would read the token: at its start Torq adds
+`127.0.0.1` to `no_proxy` and `NO_PROXY` for itself and what it starts.
 
 `torq sim open`, `torq sim agent` and `torq sim check --keep` need the tunnel after they return, and an agent can't
 use a command that never ends. So on an SSH host they leave one behind: a process of Torq's own that holds the `ssh`,
 one per host, with a record in `.torq/sim/tunnels/`. When a laptop slept or changed its network, it starts `ssh` again
-behind the same port, so the open page and the agent's address stay right. A command hands out an address once the gate
+behind the same port, so the open page and the agent's address stay right. An `ssh` that has not signed in after 2
+minutes is ended and started again: one that lost its network meanwhile would wait for good. So is one whose socket
+something removed from the temporary folder, which `ssh` does not notice. A command hands out an address once the gate
 answers through it. It asks the gate every minute and ends when every session this checkout started or opened there has
-ended, or 2 hours after the gate last answered. The port is free again only when the process has ended, also when it was
+ended, or 2 hours after the gate last answered. The time a machine was asleep does not count. It asks with the token
+the checkout has at that moment, so adding the host again does not end it. The port is free again only when the process has ended, also when it was
 killed. `torq sim
 list` shows it, and `torq sim stop` ends it with the last session. The records work like the emulator's in
-`sim/emulator.ts`, so a killed one is cleaned up by the next command.
+`sim/emulator.ts`, so a killed one is cleaned up by the next command, with its `ssh` and the socket's folder. Commands
+and the process change a record only under its lock, `.torq/sim/tunnels/<host>.lock`, so none loses a session that
+another adds. The lock names its holder by pid and start time, and that of a killed one is taken away. A command that
+does not get the lock in about 5 seconds says so.
+
+On Linux a container or a sandbox (a devcontainer, an agent's bubblewrap) can have the checkout and `/tmp` of the
+machine and pids of its own. From inside, the machine's processes look gone, and a pid may name another one. So what
+names a pid counts only among processes that see each other. The first pid namespace, which has the same number on every
+Linux, uses `.torq/sim/tunnels/`; any other uses a folder in it named after its number, for its records and its locks.
+`owner` names the namespace too, and a command ends nothing of another one. Each has a tunnel of its own to the same
+host, which `torq sim list` shows only there. One that stays ends with the sandbox it was started in, so an address
+from a sandbox that lives for one command ends with that command. A foreign record is not taken for a live one for ever:
+the process that keeps a tunnel touches its folders every minute, and any command removes what a foreign one has not
+touched for 3 days. A session or a host that is removed ends a foreign tunnel within a minute, as that asks the gate and
+reads `hosts.json` itself.
 
 ## Alternatives Considered
 
@@ -1161,7 +1201,9 @@ evidence has no video until pull request 9 adds the recorder.
     *   `host-firewall.test.ts`: the IPv4 ranges equal those of `guard.ts`, and IPv6 is refused.
     *   `host-check.test.ts`: a whole check against a slot with a simulated sim, and an order without an update.
     *   `host-tunnel.test.ts`, with a stand-in for `ssh`: one for each host, started again on the same port, ended
-        with the last session, cleaned up after a kill.
+        with the last session, cleaned up after a kill, after hours of sleep, with a new token, an `ssh` that hangs.
+    *   `host-lock.test.ts`, `open-link.test.ts`, `proxy.test.ts`: the lock on a tunnel's record, a link that no
+        process has as an argument, and `127.0.0.1` past a proxy.
     *   `out-secret.test.ts`: only the commands on its list print a token.
 14. **`scripts/sim-host-proof.ts`** (Create), **`.github/workflows/ci.yml`** (Modify). On a KVM machine: the compose
     folder starts, a check with `--keep` gives its result, a second one right after it replaces it and gives its own,

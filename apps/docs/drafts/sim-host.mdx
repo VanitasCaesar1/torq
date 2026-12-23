@@ -96,7 +96,9 @@ torq sim doctor --host vps
 
 ### Over SSH
 
-This is the default. The host listens on `127.0.0.1:7788` on the server only, so it has no open port. Each command opens an SSH tunnel with your own `ssh` and its configuration, and closes it at the end. Whatever `ssh` asks, such as a passphrase, it asks on your terminal. Torq holds the local port itself, and `ssh` forwards to a socket that only your account can open. It turns connection sharing off for its own `ssh`, so a `ControlMaster` connection is not reused.
+This is the default. The host listens on `127.0.0.1:7788` on the server only, so it has no open port. Each command opens an SSH tunnel with your own `ssh` and its configuration, and closes it at the end. Whatever `ssh` asks, such as a passphrase, it asks on your terminal. Torq holds the local port itself, and `ssh` forwards to a socket that only your account can open. It turns connection sharing off for its own `ssh`, so a `ControlMaster` connection is not reused. A `LocalForward` in your configuration may print that its port is in use; the tunnel works all the same.
+
+If Torq says that no gate answered, check that `docker compose up -d` ran on the server, and that its SSH server allows forwarding (`AllowTcpForwarding` in `sshd_config`). Proxy settings such as `http_proxy` do not apply to the tunnel.
 
 ### With a domain
 
@@ -174,9 +176,9 @@ It makes or reuses the sim build, or takes the one you pass with `--build <dir>`
 
 | Option | What it does |
 | --- | --- |
-| `--print` | Prints the link and opens no browser, so you can open it on another device, such as your phone. |
+| `--print` | Prints the link and opens no browser, for example when your default browser can't be used. With a host saved by its `https` address, you can open that link on another device, such as your phone. |
 
-The link works once, within 10 minutes. The browser that opened it can come back to the page until the session ends, and can open the report for a day after that. `open` needs a `person` token.
+The link works once, within 10 minutes. Whoever opens it first has control, so Torq hides it from other accounts on your computer. On Linux that takes a file in `.torq/sim/` that only you can read, which Torq deletes after two minutes. The browser that opened it can come back to the page until the session ends, and can open the report for a day after that. `open` needs a [`person` token](#tokens). The one `add` made over SSH is one.
 
 Over SSH the link starts with `http://127.0.0.1` and works on your computer only. A phone needs a host with [an address of its own](#with-a-domain).
 
