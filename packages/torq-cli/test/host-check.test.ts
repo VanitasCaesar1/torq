@@ -17,7 +17,7 @@ import type { SimResult } from '../src/sim/types'
 import { APP_ID, PACKAGE, project, torq, world, type World } from './host-cli-helpers'
 import { until } from './host-gate-fake'
 import { FakeStreams } from './host-video-fake'
-import { fakeRnDeps, RN_ID } from './rn-helpers'
+import { fakeRnDeps, hermesBytes, RN_ID } from './rn-helpers'
 import { FakeSim, type FakeApp } from './sim-fake'
 
 const SERVER = join(import.meta.dir, '../../torq-server')
@@ -165,7 +165,7 @@ type Host = Awaited<ReturnType<typeof host>>
 // ---- The developer --------------------------------------------------------------------------------------------------
 
 /** A checkout whose update has a picture to send and an `.xml` file that only the APK holds. */
-async function developer(on: Host) {
+async function developer(on: Host, maps?: { map: string; hermes: string }) {
   const p = await project(on)
   await saveHost(p.root, 'vps', { url: on.url, token: on.token, tokenName: 'me@laptop' })
   const clock: World = world()
@@ -175,8 +175,9 @@ async function developer(on: Host) {
       mkdirSync(join(command.tmp, 'assets/drawable'), { recursive: true })
       writeFileSync(join(command.tmp, 'assets/drawable-mdpi/logo.png'), PICTURE)
       writeFileSync(join(command.tmp, 'assets/drawable/Icon.xml'), VECTOR)
-      return { code: 'globalThis.__torqClient = {}\n', map: '{}', assetsDir: join(command.tmp, 'assets') }
+      return { code: 'globalThis.__torqClient = {}\n', map: maps?.map ?? '{}', assetsDir: join(command.tmp, 'assets') }
     },
+    ...(maps === undefined ? {} : { compile: async () => ({ bytecode: hermesBytes(), map: maps.hermes }) }),
   }).deps
   const sim = (...argv: string[]) => torq(p.root, ['sim', ...argv], clock)
   const check = (...argv: string[]) =>
@@ -278,6 +279,20 @@ describe('torq sim check --host, with a real gate and slot', () => {
     expect(read(dev.root, 'evidence/crash.txt')).toContain('SIGABRT')
     expectMarks(on, result.session?.id as string, ran.err)
     expectNoSecrets(on, dev.info.privateKey, [ran.out, ran.err], [join(dev.root, 'evidence')])
+  })
+
+  test('the host says places in the compiled code, and this machine says which lines they are', async () => {
+    const on = await host({ update: 'throws', error: null, places: '3204' })
+    const maps = join(import.meta.dir, 'fixtures/maps')
+    const dev = await developer(on, { map: read(maps, 'app.map.json'), hermes: read(maps, 'main.hbc.map') })
+    const ran = await dev.check()
+    expect(ran.code).toBe(2)
+    const result = JSON.parse(ran.out) as SimResult
+    expect(result.explanation).toEndWith('The error came from src/cart.ts:7:37.')
+    expect(read(dev.root, 'evidence/summary.md')).toContain('src/cart.ts:7:37')
+    // The source map did not go to the host, nor did what it says.
+    for (const folder of [on.dataDir, ...on.slot.dirs])
+      for (const file of filesUnder(folder)) expect([file, read(file).includes('cart.ts')]).toEqual([file, false])
   })
 
   test('--keep leaves a session that list shows, files downloads and stop ends', async () => {
