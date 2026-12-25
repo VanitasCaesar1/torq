@@ -16,19 +16,16 @@ for (const screen of SCREENS) {
   }
 
   for (const theme of themes) {
-    test(`${screen.name}, ${theme}`, async ({ page }, info) => {
+    // One load for both, because loading is most of a test's time. The picture is a soft check, so axe still runs when it
+    // differs and a run reports both.
+    const checks = screen.noAxe === true ? 'the picture (axe is off)' : 'the picture, and no axe violations'
+    test(`${screen.name}, ${theme}: ${checks}`, async ({ page }, info) => {
       phoneOnly(info)
       await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' })
       await open(page, screen)
       await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
-      await expect(page).toHaveScreenshot(`${screen.name}-${theme}.png`, { fullPage: true })
-    })
-
-    test(`${screen.name} has no axe violations, ${theme}`, async ({ page }, info) => {
-      phoneOnly(info)
-      test.skip(screen.noAxe === true)
-      await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' })
-      await open(page, screen)
+      await expect.soft(page).toHaveScreenshot(`${screen.name}-${theme}.png`, { fullPage: true })
+      if (screen.noAxe === true) return
       // label-content-name-mismatch is off: the account button shows initials in an aria-hidden circle and is named
       // "Account". The initials are decoration, not a visible label, but axe counts them as one.
       const result = await new AxeBuilder({ page }).disableRules(['label-content-name-mismatch']).analyze()
