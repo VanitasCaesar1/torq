@@ -570,12 +570,18 @@ jobs:
           path: |
             ${{ runner.temp }}/torq-native/logs
   rn-smoke:
-    # React Native on Android: a Release build of the community template at React Native 0.89, then at 0.88, the oldest
+    # React Native on Android: a Release build of the community template at React Native 0.89 and at 0.88, the oldest
     # version `react-native-torq` supports, each with the packed `react-native-torq` and `torq-cli`, `torq init`,
     # `torq doctor` and `torq publish --dry-run` for both platforms, and a check that the APK holds the identity
-    # resource. The Android Gradle Plugin installs the NDK the template names. The second run reuses the first's packs.
+    # resource. The Android Gradle Plugin installs the NDK the template names. One job per version, so neither waits for
+    # the other.
     needs: changes
     if: needs.changes.outputs.rn == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        rn: ["0.89", "0.88"]
+    name: rn-smoke (${{ matrix.rn }})
     runs-on: ubuntu-latest
     timeout-minutes: 75
     steps:
@@ -604,16 +610,16 @@ jobs:
             ~/.gradle/caches
             ~/.gradle/wrapper
             ~/.cache/ccache
-          key: rn-smoke-gradle-android-${{ hashFiles('scripts/pack-smoke.ts', 'packages/react-native-torq/package.json', 'packages/react-native-torq/android/*.gradle', 'packages/react-native-torq/nitrogen/generated/android/*.gradle') }}
-          restore-keys: rn-smoke-gradle-android-
+          key: rn-smoke-gradle-android-${{ matrix.rn }}-${{ hashFiles('scripts/pack-smoke.ts', 'packages/react-native-torq/package.json', 'packages/react-native-torq/android/*.gradle', 'packages/react-native-torq/nitrogen/generated/android/*.gradle') }}
+          restore-keys: rn-smoke-gradle-android-${{ matrix.rn }}-
       - uses: ./.github/actions/build-caches
       - run: bun install --frozen-lockfile
       # Each run also builds with `torq build --platform android`.
-      - run: bun run smoke:pack -- --framework react-native --native android --work "$RUNNER_TEMP/torq-rn-089"
-      - run: bun run smoke:pack -- --no-pack --framework react-native --rn 0.88 --native android --work "$RUNNER_TEMP/torq-rn-088"
+      - run: bun run smoke:pack -- --framework react-native ${{ matrix.rn == '0.88' && '--rn 0.88' || '' }} --native android --work "$RUNNER_TEMP/torq-rn"
       # With push: `torqNotifications=true`, the Google services plugin and a stub google-services.json; the APK must hold
       # Torq's messaging service.
-      - run: bun run smoke:pack -- --no-pack --framework react-native --native android --notifications --work "$RUNNER_TEMP/torq-rn-push"
+      - if: matrix.rn == '0.89'
+        run: bun run smoke:pack -- --no-pack --framework react-native --native android --notifications --work "$RUNNER_TEMP/torq-rn-push"
       - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         if: github.ref == 'refs/heads/main' && steps.gradle-cache.outputs.cache-hit != 'true'
         with:
@@ -627,10 +633,9 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
-          name: rn-smoke
+          name: rn-smoke-${{ matrix.rn }}
           path: |
-            ${{ runner.temp }}/torq-rn-089/logs
-            ${{ runner.temp }}/torq-rn-088/logs
+            ${{ runner.temp }}/torq-rn/logs
             ${{ runner.temp }}/torq-rn-push/logs
   rn-ios:
     # React Native on iOS: Release builds of the community template for the iphonesimulator SDK, as the template has it
@@ -670,6 +675,8 @@ jobs:
     # The Expo config plugin on Expo SDK 58 and 59, build only: `expo prebuild` twice on the bare-minimum app (the second
     # run must change nothing), then a Release build of what prebuild wrote, `xcodebuild` on the macOS runner and
     # `./gradlew assembleRelease` on Linux, and a check that the identity resource is in the product. No device run.
+    # Two apps, without and with expo-notifications. On Android each has its own job, side by side. On iOS one job builds
+    # both, because GitHub has few Macs to give: a job for each waited longer for one than it saved.
     needs: changes
     if: needs.changes.outputs.rn == 'true'
     strategy:
@@ -677,12 +684,16 @@ jobs:
       matrix:
         sdk: [58, 59]
         platform: [ios, android]
+        app: [plain, notifications]
+        exclude:
+          - platform: ios
+            app: notifications
         include:
           - platform: ios
             os: macos-26
           - platform: android
             os: ubuntu-latest
-    name: rn-expo-builds (${{ matrix.sdk }}, ${{ matrix.platform }})
+    name: rn-expo-builds (${{ matrix.sdk }}, ${{ matrix.platform }}${{ matrix.platform == 'android' && format(', {0}', matrix.app) || '' }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     steps:
@@ -721,11 +732,14 @@ jobs:
       - uses: ./.github/actions/build-caches
         if: matrix.platform == 'android'
       - run: bun install --frozen-lockfile
-      - run: bun run smoke:pack -- --framework react-native --expo ${{ matrix.sdk }} --native ${{ matrix.platform }} --work "$RUNNER_TEMP/torq-rn-expo"
+      - if: matrix.app == 'plain'
+        run: bun run smoke:pack -- --framework react-native --expo ${{ matrix.sdk }} --native ${{ matrix.platform }} --work "$RUNNER_TEMP/torq-rn-expo"
       # With expo-notifications installed, Torq is in `external` mode and adds no messaging service of its own.
-      - run: bun run smoke:pack -- --no-pack --framework react-native --expo ${{ matrix.sdk }} --native ${{ matrix.platform }} --expo-notifications --work "$RUNNER_TEMP/torq-rn-expo-push"
+      - if: matrix.app == 'notifications' || matrix.platform == 'ios'
+        run: bun run smoke:pack -- --framework react-native --expo ${{ matrix.sdk }} --native ${{ matrix.platform }} --expo-notifications --work "$RUNNER_TEMP/torq-rn-expo-push"
+      # Both Android jobs read one cache. The notifications app's saves it, because its downloads include the plain app's.
       - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        if: github.ref == 'refs/heads/main' && matrix.platform == 'android' && steps.gradle-cache.outputs.cache-hit != 'true'
+        if: github.ref == 'refs/heads/main' && matrix.platform == 'android' && matrix.app == 'notifications' && steps.gradle-cache.outputs.cache-hit != 'true'
         with:
           path: |
             ~/.gradle/caches
@@ -737,7 +751,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
-          name: rn-expo-${{ matrix.sdk }}-${{ matrix.platform }}
+          name: rn-expo-${{ matrix.sdk }}-${{ matrix.platform }}-${{ matrix.app }}
           path: |
             ${{ runner.temp }}/torq-rn-expo/logs
             ${{ runner.temp }}/torq-rn-expo-push/logs
