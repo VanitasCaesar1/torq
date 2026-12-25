@@ -315,17 +315,21 @@ export const withCurrentRamps =
  */
 export async function trigger(page: Page, id: string): Promise<void> {
   const direct = page.locator(`[data-action="${id}"]:visible`)
-  if ((await direct.count()) > 0) return direct.first().click()
   const actions = page.locator('[data-action="actions"]:visible')
-  if (IN_SHEET.has(id) && (await actions.count()) > 0) {
+  if ((await direct.count()) > 0) {
+    await direct.first().click()
+  } else if (IN_SHEET.has(id) && (await actions.count()) > 0) {
     await actions.click()
     const item = page.locator(`[data-action-item="${id}"]`)
     await item.click()
     // The sheet stays on the page while it leaves, and `layer` would find it in place of the one the action opens.
-    return item.waitFor({ state: 'hidden' })
+    await item.waitFor({ state: 'hidden' })
+  } else {
+    await page.locator('[data-action="more"]:visible').first().click()
+    await page.locator(`[data-action-item="${id}"]`).click()
   }
-  await page.locator('[data-action="more"]:visible').first().click()
-  await page.locator(`[data-action-item="${id}"]`).click()
+  // A press on a layer that still moves can miss its button.
+  await still(page)
 }
 
 /** The open dialog or sheet. */
@@ -1488,7 +1492,7 @@ export async function settle(page: Page): Promise<void> {
  * still those of its first frame, where axe finds too little contrast. So this waits for frames: an
  * `IntersectionObserver` answers in the next one. `requestAnimationFrame` does not, because `fixClock` replaces it.
  */
-const still = (page: Page) =>
+export const still = (page: Page) =>
   page.evaluate(async () => {
     const drawn = () =>
       new Promise<void>((done) => {

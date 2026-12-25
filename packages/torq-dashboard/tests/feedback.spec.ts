@@ -7,7 +7,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { mockFeedbackSettings } from './feedback-mock'
 import { resetDb } from './fixtures/reset'
 import { interceptWrite, mockScreenshot } from './report-mock'
-import { IDS, LONG_REPLY, NOW, ORIGIN, fixClock, layer, mock, settle, signIn } from './screens'
+import { IDS, LONG_REPLY, NOW, ORIGIN, fixClock, layer, mock, settle, signIn, still } from './screens'
 
 const isPhone = (page: Page) => (page.viewportSize()?.width ?? 1280) < 640
 const isWide = (page: Page) => (page.viewportSize()?.width ?? 1280) >= 1024
@@ -38,10 +38,11 @@ async function stored(page: Page) {
   }
 }
 
-/** Opens the item's `…` menu and chooses a row. */
+/** Opens the item's `…` menu, chooses a row and waits for what it opens: a press on a sheet that still moves can miss. */
 async function menu(page: Page, name: string): Promise<void> {
   await page.getByRole('button', { name: 'More', exact: true }).click()
   await page.getByRole('menuitem', { name }).click()
+  await still(page)
 }
 
 test.beforeEach(() => resetDb())
@@ -399,7 +400,8 @@ test.describe('export and erase', () => {
     const dialog = layer(page)
     const release = write.hold()
     await dialog.locator('[data-slot="confirm"]').click()
-    await expect(dialog.locator('[data-slot="confirm"]')).toContainText('Erasing…')
+    // `Erasing…` is always in the button, out of sight, so its text alone does not say that it is busy.
+    await expect(dialog.locator('[data-slot="confirm"]')).toHaveAttribute('aria-busy', 'true')
     await expect(page).toHaveURL(/\/feedback\/my-app\/9/)
     release()
     await expect(toastText(page, 'Erased 1 report.')).toBeVisible()
