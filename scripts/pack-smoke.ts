@@ -128,6 +128,8 @@ const { startServer } = await import('../e2e/lib/server')
 const LOGS = join(WORK, 'logs')
 const APP = join(WORK, 'pack-app')
 const DERIVED = join(WORK, 'DerivedData')
+/** Xcode's compilation cache: outside DerivedData, which is deleted before and after every iOS build. */
+const COMPILED = join(WORK, 'CompilationCache')
 /** `TORQ_SMOKE_KEEP=1` keeps each iOS product under `<work>/kept/` and the app's `node_modules` and `Pods`, to inspect the build. */
 const KEEP = process.env.TORQ_SMOKE_KEEP === '1'
 let step = 0
@@ -974,6 +976,10 @@ async function reactNativeIosBuilds(expo: boolean, adminToken: string): Promise<
         DERIVED,
         'ARCHS=arm64',
         'ONLY_ACTIVE_ARCH=YES',
+        // Every build starts from an empty DerivedData. The compiler still reuses what an earlier build here compiled
+        // from the same input.
+        'COMPILATION_CACHE_ENABLE_CACHING=YES',
+        `COMPILATION_CACHE_CAS_PATH=${COMPILED}`,
       ],
       { cwd: APP, env },
     )
