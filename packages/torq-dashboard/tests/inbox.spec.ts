@@ -156,9 +156,11 @@ test.describe('the list', () => {
 test.describe('changes', () => {
   test('a forced 500 reverts Acknowledge at once and shows an error toast', async ({ page }) => {
     await go(page, '/inbox/my-app/12')
+    let answer = () => {}
+    const held = new Promise<void>((done) => (answer = done))
     await page.route('**/v1/dash/items/my-app/12', async (route) => {
       if (route.request().method() !== 'POST') return route.fallback()
-      await new Promise((done) => setTimeout(done, 600))
+      await held
       await route.fulfill({
         status: 500,
         contentType: 'application/json',
@@ -169,6 +171,7 @@ test.describe('changes', () => {
     await detail(page).locator('[data-item-action="acknowledge"]').click()
     // At once, before the server has answered.
     await expect(stateOf(page)).toHaveText('Acknowledged')
+    answer()
     await expect(toastText(page, 'Couldn’t acknowledge #12. The database is busy.')).toBeVisible()
     await expect(stateOf(page)).toHaveText('Open')
     expect((await stored(page, 'my-app', 12)).item.state).toBe('open')
@@ -328,11 +331,15 @@ test.describe('the keys', () => {
     await page.keyboard.press('i')
     await expect(page).toHaveURL(/\/settings\/checks/)
     await page.evaluate(() => (document.activeElement as HTMLElement).blur())
-    await page.keyboard.press('g')
-    await page.keyboard.press('i')
+    // Both keys at once: the second counts only within a second of the first.
+    const chord = (keys: string) =>
+      page.evaluate((all) => {
+        for (const key of all) document.body.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }))
+      }, keys)
+    await chord('gi')
     await expect(page).toHaveURL(/\/inbox$/)
-    await page.keyboard.press('g')
-    await page.keyboard.press('p')
+    await expect(rows(page)).toHaveCount(7)
+    await chord('gp')
     await expect(page).toHaveURL(/\/$/)
   })
 

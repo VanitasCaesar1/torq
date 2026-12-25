@@ -319,7 +319,10 @@ export async function trigger(page: Page, id: string): Promise<void> {
   const actions = page.locator('[data-action="actions"]:visible')
   if (IN_SHEET.has(id) && (await actions.count()) > 0) {
     await actions.click()
-    return page.locator(`[data-action-item="${id}"]`).click()
+    const item = page.locator(`[data-action-item="${id}"]`)
+    await item.click()
+    // The sheet stays on the page while it leaves, and `layer` would find it in place of the one the action opens.
+    return item.waitFor({ state: 'hidden' })
   }
   await page.locator('[data-action="more"]:visible').first().click()
   await page.locator(`[data-action-item="${id}"]`).click()

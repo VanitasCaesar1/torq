@@ -374,7 +374,7 @@ test.describe('type to confirm', () => {
     test.skip(!info.project.name.includes('phone'), 'a sheet is a phone layer')
     await go(page, `/r/${IDS.NEW}`)
     await trigger(page, 'stop')
-    await expect(layer(page)).toBeVisible()
+    await expect(layer(page).getByRole('button', { name: 'Cancel' })).toBeFocused()
     await page.keyboard.press('Escape')
     await expect(layer(page)).toHaveCount(0)
   })
