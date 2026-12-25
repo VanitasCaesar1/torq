@@ -13,6 +13,8 @@ const root = fileURLToPath(new URL('.', import.meta.url))
 const withRetouche = process.env.TORQ_RETOUCHE !== 'off'
 
 export default defineConfig(({ command }) => ({
+  // Dev servers that run at once in one checkout each need their own (scripts/e2e-lanes.ts).
+  cacheDir: process.env.TORQ_VITE_CACHE ?? 'node_modules/.vite',
   plugins: [
     react(),
     tailwindcss(),
