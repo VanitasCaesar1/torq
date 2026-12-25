@@ -2,11 +2,15 @@
  * Proves `torq sim check` on a real emulator (docs/designs/simulators.md, "Verification Plan"): makes an app, packs and
  * installs the CLI as a user would, and checks that each update gets the result it should.
  *
- *   bun scripts/sim-proof.ts --framework react-native|nitro-ui [--work <dir>] [--cases <id[:n],...>] [--image plain] [--count]
+ *   bun scripts/sim-proof.ts --framework react-native|nitro-ui [--work <dir>] [--cases <id[:n],...>] [--part <n>/<of>]
+ *                            [--image plain] [--count]
  *
  * It needs what `torq sim doctor` asks for: x86_64 Linux with KVM. It accepts Google's Android SDK licence, so run it
  * only where that is yours to accept. `--cases G1:25,B2:5` runs those cases, that many times each; without it every case
  * runs once. The first check starts Torq's own emulator with `--keep`; the others use it with `--serial`.
+ *
+ * `--part 2/3` runs the second of three shares of the cases, which together run every case once: CI gives each its own
+ * machine. The cases are dealt out in turn, so a new one needs no change to the workflow.
  *
  * `--count` ends well whatever the results are, for a caller that reads `results.json` (scripts/sim-count.ts).
  *
@@ -169,6 +173,7 @@ const { values } = parseArgs({
     framework: { type: 'string' },
     work: { type: 'string' },
     cases: { type: 'string' },
+    part: { type: 'string', default: '1/1' },
     image: { type: 'string', default: 'plain' },
     count: { type: 'boolean', default: false },
   },
@@ -181,12 +186,19 @@ const LOGS = join(WORK, 'logs')
 const RESULTS = join(WORK, 'results')
 
 const mine = CASES.filter((one) => one.only === undefined || one.only === FRAMEWORK)
-const plan = (values.cases?.split(',') ?? mine.map((one) => one.id)).map((entry) => {
-  const [id, times = '1'] = entry.split(':')
-  const found = mine.find((one) => one.id === id)
-  if (found === undefined || !(Number(times) >= 1)) throw new Error(`--cases: "${entry}" is no case of ${FRAMEWORK}`)
-  return { ...found, times: Number(times) }
-})
+const [part = 0, parts = 0] = (values.part as string).split('/').map(Number)
+if (![part, parts].every(Number.isInteger) || part < 1 || part > parts)
+  throw new Error('--part must be <n>/<of>, for example 2/3')
+if (values.cases !== undefined && parts > 1) throw new Error('--part and --cases cannot be used together')
+const plan = (values.cases?.split(',') ?? mine.map((one) => one.id))
+  .map((entry) => {
+    const [id, times = '1'] = entry.split(':')
+    const found = mine.find((one) => one.id === id)
+    if (found === undefined || !(Number(times) >= 1)) throw new Error(`--cases: "${entry}" is no case of ${FRAMEWORK}`)
+    return { ...found, times: Number(times) }
+  })
+  .filter((_, at) => at % parts === part - 1)
+if (plan.length === 0) throw new Error(`--part ${values.part} has no case of ${FRAMEWORK}`)
 
 // The CLI refuses `--keep` in GitHub Actions, where a user would lose the emulator with the job. This script stops it.
 const env: Record<string, string | undefined> = {
@@ -485,7 +497,8 @@ try {
 } finally {
   await stopOwn()
 }
-if (values.cases === undefined) {
+// The guard reads G1's result, so both go with the part that has it.
+if (values.cases === undefined && plan.some((one) => one.id === 'G1')) {
   await guard()
   await mapCost()
 }
