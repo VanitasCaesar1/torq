@@ -28,21 +28,55 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: "1.4.5"
-      # The fingerprint package's Node test runs the program that React Native builds run, under Node.
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: "22.11.0"
       - run: bun install --frozen-lockfile
       - run: bun run format:check
       - run: bun run lint
       - run: bun run typecheck
       - run: bun run sync-core --check
-      - run: bun run test
       # The device Worker loads on every app launch. This holds its minified size to the size at f91b853 plus 12 KB.
       - run: bun run --cwd packages/torq-server size
+  unit:
+    # `bun run test`, split by package: the server's and the fingerprint's tests take minutes, so they run beside the
+    # CLI's. The last entry is every package but those two, so a new package's tests run with no change here.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: server
+            filters: --filter torq-server
+          - name: fingerprint
+            filters: --filter torq-rn-fingerprint
+          - name: the rest
+            filters: --filter !torq-e2e --filter !torq-server --filter !torq-rn-fingerprint
+    name: unit (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: "1.4.5"
+      # The fingerprint package's Node test runs the program that React Native builds run, under Node.
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22.11.0"
+      - run: bun install --frozen-lockfile
+      - run: bun run ${{ matrix.filters }} --elide-lines 0 test
   e2e:
     # Starts the device and console Workers with `wrangler dev --local` (a test-only router in front) and runs the
     # end-to-end harness. With CI set it uses synthetic releases and needs no app, phone or Cloudflare account.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: harness
+            only: ""
+          # `torq move`: its own Workers and Docker servers, so it takes no `--target`.
+          - name: move
+            only: --only=move
+    name: e2e (${{ matrix.name }})
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -59,9 +93,7 @@ jobs:
           java-version: "17"
           cache: gradle
       - run: bun install --frozen-lockfile
-      - run: bun run e2e
-      # `torq move`: its own Workers and Docker servers, so it takes no `--target`. About a minute.
-      - run: bun run e2e --only=move
+      - run: bun run e2e ${{ matrix.only }}
   changes:
     # Decides whether the console jobs run. A pull request is compared with its base through the API; a push to main
     # with the commit before it. The list is what the console's tests read: the dashboard, the console Worker the

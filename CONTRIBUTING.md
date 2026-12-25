@@ -36,14 +36,16 @@ CI (`.github/workflows/ci.yml`) runs these jobs on every pull request and every 
 request gets none, so open a draft to run them. Run the ones your change touches before you open it:
 
 ```sh
-# linux: format, lint, types and unit tests (the server's run in the Workers runtime; the Docker entry's run under
-# `bun test`), then the device Worker's size
+# linux: format, lint and types, then the device Worker's size
 bun run format:check
 bun run typecheck
 bun run sync-core --check
 bun run lint
-bun run test
 bun run --cwd packages/torq-server size
+
+# unit: the unit tests, split by package over three machines (the server's run in the Workers runtime; the Docker
+# entry's run under `bun test`)
+bun run test
 
 # bun-target: the server's test suite on the Docker entry's bindings (SQLite, a folder, in-memory limits), then the
 # end-to-end harness against `bun dist/bun.js`, with no container
@@ -102,7 +104,7 @@ bun run e2e
 ```
 
 The harness also plays React Native phones: the same Swift and Kotlin stores built for the `react-native` framework,
-with launches that show no screen and updates that kill the process (`e2e/README.md`). The `e2e` job in CI runs the same command, then `bun run e2e --only=move` for `torq move`. Run `bun e2e/run.ts --update-results` (and with `--target docker` for the Docker section) only when you mean to update the tracked `e2e/RESULTS.md`.
+with launches that show no screen and updates that kill the process (`e2e/README.md`). The `e2e` job in CI runs the same command, and on a second machine `bun run e2e --only=move` for `torq move`. Run `bun e2e/run.ts --update-results` (and with `--target docker` for the Docker section) only when you mean to update the tracked `e2e/RESULTS.md`.
 
 The server's tests (`packages/torq-server/test`) run on two targets, the Workers runtime and Bun, through
 `test/target.ts`. Import `env`, `call`, `consoleCall` and `runScheduled` from it and never from `cloudflare:*`. A test

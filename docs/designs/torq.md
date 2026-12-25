@@ -2576,15 +2576,16 @@ affiliated with Margelo or NitroUI."
 
 #### 4. `.github/workflows/ci.yml` (Create)
 
-On push and pull request. The workflow now has ten jobs. `.github/workflows/ci.yml`
+On push and pull request. `.github/workflows/ci.yml`
 has the exact steps:
 
-*   `linux`: `bun run format:check`, `bun run lint`, `bun run typecheck`,
-    `bun run test`, and the device Worker's size check (`bun run --cwd
+*   `linux`: `bun run format:check`, `bun run lint`, `bun run typecheck`, `bun
+    run sync-core --check`, and the device Worker's size check (`bun run --cwd
     packages/torq-server size`).
+*   `unit`: `bun run test`, split by package over three machines.
 *   `e2e`: `bun run e2e` with the device and console Workers under `wrangler dev
     --local`, using synthetic releases, so it needs no app, phone or Cloudflare
-    account.
+    account. `torq move`'s run (`--only=move`) has a machine of its own.
 *   `changes`: a path filter that decides whether the console jobs run. A change
     to none of the console's inputs (`packages/torq-dashboard`,
     `packages/torq-server`, `packages/torq-protocol`, `packages/nitro-ui-torq`,
