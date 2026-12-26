@@ -64,8 +64,10 @@ bun run --cwd packages/torq-dashboard test
 bun run --cwd packages/torq-dashboard build
 bun run --cwd packages/torq-dashboard budget
 
-# macos: the native store and verification code. It skips when nothing under the ios, android or tests folders of
-# packages/torq-native-core or packages/nitro-ui-torq, or the protocol's test vectors, changed
+# macos (the Swift tests) and kotlin (the Kotlin ones, on Linux): the native store and verification code. macos skips
+# when nothing under packages/torq-native-core's ios or tests folder changed; kotlin skips when nothing under the android
+# or tests folder of packages/torq-native-core, packages/nitro-ui-torq or packages/react-native-torq did. The protocol's
+# test vectors start both
 swift test --package-path packages/torq-native-core/tests/swift
 (cd packages/torq-native-core/tests/kotlin && ./gradlew test)
 (cd packages/nitro-ui-torq/tests/kotlin && ./gradlew test)

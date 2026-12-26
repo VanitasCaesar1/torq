@@ -83,7 +83,8 @@ jobs:
     outputs:
       console: ${{ steps.filter.outputs.console }}
       native: ${{ steps.filter.outputs.native }}
-      store: ${{ steps.filter.outputs.store }}
+      swift: ${{ steps.filter.outputs.swift }}
+      kotlin: ${{ steps.filter.outputs.kotlin }}
       rn: ${{ steps.filter.outputs.rn }}
       sim: ${{ steps.filter.outputs.sim }}
     steps:
@@ -140,13 +141,18 @@ jobs:
               - 'scripts/pack-smoke.ts'
               - 'scripts/pack.ts'
               - '.github/workflows/ci.yml'
-            store:
+            swift:
               - 'packages/torq-native-core/ios/**'
+              - 'packages/torq-native-core/tests/**'
+              - 'packages/torq-protocol/test/vectors/**'
+              - '.github/workflows/ci.yml'
+            kotlin:
               - 'packages/torq-native-core/android/**'
               - 'packages/torq-native-core/tests/**'
-              - 'packages/nitro-ui-torq/ios/**'
               - 'packages/nitro-ui-torq/android/**'
               - 'packages/nitro-ui-torq/tests/**'
+              - 'packages/react-native-torq/android/**'
+              - 'packages/react-native-torq/tests/**'
               - 'packages/torq-protocol/test/vectors/**'
               - '.github/workflows/ci.yml'
             rn:
@@ -713,27 +719,54 @@ jobs:
             ${{ runner.temp }}/torq-rn-expo/logs
             ${{ runner.temp }}/torq-rn-expo-push/logs
   macos:
-    # The Swift and Kotlin store tests. They read only the ios, android and tests folders of torq-native-core and
-    # nitro-ui-torq and the protocol's test vectors, so a change to none of them skips the job, on main as well, and
-    # waits for no macOS runner (there are few).
+    # The Swift store tests. They read only torq-native-core's ios and tests folders and the protocol's test vectors, so
+    # a change to none of them skips the job, on main as well, and waits for no macOS runner (there are few). The Kotlin
+    # tests need no Mac: they are in `kotlin`.
     needs: changes
-    if: needs.changes.outputs.store == 'true'
+    if: needs.changes.outputs.swift == 'true'
     runs-on: macos-latest
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      # Keeps Gradle's downloads between runs, so a run rarely asks Maven Central for them (it answers 429 when busy).
+      - run: swift test --package-path packages/torq-native-core/tests/swift
+  kotlin:
+    # The Kotlin tests of the store, NitroUI's load hook and React Native's launch gate, on a plain JVM with no Android
+    # SDK. They run when the android or tests folder of one of the three packages changes, or the test vectors do.
+    needs: changes
+    if: needs.changes.outputs.kotlin == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
           java-version: "17"
-          cache: gradle
-      - run: swift test --package-path packages/torq-native-core/tests/swift
+      # Keeps Gradle's downloads between runs, so a run rarely asks Maven Central for them (it answers 429 when busy).
+      # setup-java's own cache has one key for every Linux job, and the jobs that save it do not have these tests' JUnit.
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        id: gradle-cache
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: kotlin-gradle-${{ hashFiles('packages/*/tests/kotlin/*.gradle.kts', 'packages/*/tests/kotlin/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: kotlin-gradle-
       - run: ./gradlew test
         working-directory: packages/torq-native-core/tests/kotlin
       - run: ./gradlew test
         working-directory: packages/nitro-ui-torq/tests/kotlin
       - run: ./gradlew test
         working-directory: packages/react-native-torq/tests/kotlin
+      # From main only: a pull request reads main's entry, and the repository's 10 GB of caches are nearly full.
+      - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        if: github.ref == 'refs/heads/main' && steps.gradle-cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ steps.gradle-cache.outputs.cache-primary-key }}
