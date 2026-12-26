@@ -334,10 +334,11 @@ jobs:
     # The WebKit screenshots and axe run of /_kit and the screens, and the Chromium passkey tests, in the pinned
     # Playwright container so fonts match the baselines. Retouche is a development tool and never runs here.
     #
-    # Playwright's `--shard` splits the run, one slice per matrix entry: add a number to `shard` to add a machine, and
-    # the others take less. Each machine starts its own screens server and database, so a test may not need what another
-    # file left behind (`playwright.config.ts` says more). The server's build makes the dashboard's, so this job needs
-    # nothing from `console`.
+    # Playwright's `--shard` splits the run over the machines, and each runs three shards at once
+    # (`scripts/e2e-lanes.ts`), then its share of the tests that race a real clock, alone. Add a number to `machine` to
+    # add one, and the others take less. Each shard starts its own screens server and database, so a test may not need
+    # what another file left behind (`playwright.config.ts` says more). The server's build makes the dashboard's, so this
+    # job needs nothing from `console`.
     needs: changes
     if: needs.changes.outputs.console == 'true'
     runs-on: ubuntu-latest
@@ -346,8 +347,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
-    name: console-e2e (${{ matrix.shard }}/${{ strategy.job-total }})
+        machine: [1, 2, 3, 4, 5, 6]
+    name: console-e2e (${{ matrix.machine }}/${{ strategy.job-total }})
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -359,13 +360,14 @@ jobs:
       - run: bun install --frozen-lockfile
       # Baselines are committed and come from this container. A screen without one fails the run, and so does a
       # committed baseline that differs; the actual image is in the artifact below (README, "Baselines").
-      - run: bun run --cwd packages/torq-dashboard test:e2e --update-snapshots none --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+      - run: bun scripts/e2e-lanes.ts --machine ${{ matrix.machine }}/${{ strategy.job-total }} --lanes 3 -- --update-snapshots none
+        working-directory: packages/torq-dashboard
         env:
           TORQ_RETOUCHE: "off"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
-          name: console-screenshots-${{ matrix.shard }}
+          name: console-screenshots-${{ matrix.machine }}
           path: |
             packages/torq-dashboard/tests/__screenshots__
             packages/torq-dashboard/test-results

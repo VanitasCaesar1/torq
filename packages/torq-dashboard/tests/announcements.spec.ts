@@ -137,7 +137,7 @@ test.describe('the list', () => {
     await page.getByRole('button', { name: /All projects, switch project/ }).click()
     await page.getByRole('menuitemradio', { name: 'my-app' }).click()
     await expect(page).toHaveURL(/appId=my-app/)
-    expect(await ids(page)).toEqual(['a-scheduled', 'a-showing', 'a-open'])
+    await expect.poll(() => ids(page)).toEqual(['a-scheduled', 'a-showing', 'a-open'])
   })
 
   test('pages by the API’s (time, id) cursor and shows each announcement once', async ({ page }) => {
@@ -619,7 +619,7 @@ test.describe('End', () => {
     await expect(item(page, 'a-showing')).toHaveCount(0)
     expect(written(api)).toEqual([{ method: 'POST', path: '/v1/dash/announcements/a-showing/end', body: {} }])
     await page.getByRole('radio', { name: 'Ended', exact: true }).click()
-    expect((await ids(page))[0]).toBe('a-showing')
+    await expect.poll(async () => (await ids(page))[0]).toBe('a-showing')
     await expect(item(page, 'a-showing')).toContainText('Ended')
   })
 

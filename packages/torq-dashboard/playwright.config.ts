@@ -14,7 +14,7 @@ import { SCREENS_WORK } from './tests/work'
  *
  * `passkeys` is the last project and has no `dependencies`: Playwright's `--shard` keeps a project and its dependencies
  * in one shard, which put every screens test in one shard. CI shards the run (the `console-e2e` job in ci.yml), and each
- * machine has its own server and database, so no test may need what another file left behind.
+ * shard has its own server and database, so no test may need what another file left behind.
  */
 const KIT_PORT = Number(process.env.TORQ_KIT_PORT ?? 5273)
 const SCREENS_PORT = Number(process.env.TORQ_SCREENS_PORT ?? 5373)

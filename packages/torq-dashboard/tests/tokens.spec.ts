@@ -31,7 +31,13 @@ async function createPersonal(page: Page, label: string): Promise<void> {
   await headerAction(page, 'create-token').click()
   await layer(page).getByLabel('Label').fill(label)
   await confirm(page).click()
+  await created(page)
+}
+
+/** Waits for "Token created" and for the focus on its copy button, which comes as the tap guard's time starts. */
+async function created(page: Page): Promise<void> {
   await expect(layer(page).getByRole('heading', { name: 'Token created' })).toBeVisible()
+  await expect(layer(page).getByRole('button', { name: 'Copy token' })).toBeFocused()
 }
 
 /** Closes "Token created" the way a member does: `Done`, once its tap guard has passed. */
@@ -236,7 +242,7 @@ test.describe('with the API mocked', () => {
     await page.locator('[data-action="create-token-empty"]').click()
     await layer(page).getByLabel('Label').fill('laptop')
     await confirm(page).click()
-    await expect(layer(page).getByRole('heading', { name: 'Token created' })).toBeVisible()
+    await created(page)
     await finish(page)
     await expect(page.locator('[data-action="create-token-empty"]')).toHaveCount(0)
     await expect(headerAction(page, 'create-token')).toBeFocused()

@@ -23,8 +23,11 @@ import type { SimResult } from '../../torq-cli/src/sim/types'
 const root = join(import.meta.dir, '..')
 const PORT = Number(process.env.TORQ_SIM_PORT ?? 5473)
 
-const built = spawnSync('bunx', ['vite', 'build', '-c', 'vite.sim.config.ts'], { cwd: root, stdio: 'inherit' })
-if (built.status !== 0) process.exit(1)
+// The server's build makes this page too, so a run that made it first (TORQ_SCREENS_NO_BUILD) has it.
+if (!process.env.TORQ_SCREENS_NO_BUILD) {
+  const built = spawnSync('bunx', ['vite', 'build', '-c', 'vite.sim.config.ts'], { cwd: root, stdio: 'inherit' })
+  if (built.status !== 0) process.exit(1)
+}
 
 /** One part of the recording, its settings and pictures: the first is upright, the second on its side. */
 function recorded(part: number): Uint8Array<ArrayBuffer>[] {

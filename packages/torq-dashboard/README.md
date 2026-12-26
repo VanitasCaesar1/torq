@@ -62,13 +62,15 @@ Playwright starts) with a fixed story in its database (`tests/fixtures/seed.ts`)
 
 Baselines are made in the pinned Playwright container so fonts match CI: `bun run test:e2e:update` (needs Docker).
 
-CI runs the browser tests in the `console-e2e` job, split into shards with Playwright's `--shard` (the `shard` list in
-`.github/workflows/ci.yml` sets how many), and only when a file the console depends on changed. A screen with no
-committed baseline fails the run (`--update-snapshots none`), and each shard uploads its screenshots and
-`test-results` as `console-screenshots-<n>`. To make baselines, run `bun run test:e2e:update` (needs Docker) and commit
-the files it writes. Without Docker, download `console-screenshots-<n>` from the failed run and copy each
+CI runs the browser tests in the `console-e2e` job, split into shards with Playwright's `--shard`, and only when a file the console depends on changed. A screen with no
+committed baseline fails the run (`--update-snapshots none`), and each machine uploads its screenshots and
+`test-results` as `console-screenshots-<machine>`, with a folder `lane-<shard>` for each shard it ran. To make baselines, run `bun run test:e2e:update` (needs Docker) and commit
+the files it writes. Without Docker, download `console-screenshots-<machine>` from the failed run and copy each
 `test-results/**/<name>-actual.png` to `tests/__screenshots__/<project>/<name>.png`. The tests must not depend on
 each other across files, because each shard has its own server and database; `tests/screens.spec.ts` is split test by test, the other files by file.
+Each machine (the `machine` list in `.github/workflows/ci.yml`) runs three shards at once, in lanes with their own server,
+database and ports (`scripts/e2e-lanes.ts`), then the tests that race a real clock (`TIMED` there) in one lane of their own. A test that
+must act within a time the console sets belongs in one of those files.
 
 ## Retouche
 

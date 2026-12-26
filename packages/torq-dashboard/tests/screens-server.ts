@@ -1,7 +1,8 @@
 /**
  * The server the screen tests read: the built console Worker and device Worker on one local origin, with the fixture in
  * its database (tests/fixtures/seed.ts). Playwright starts it as a `webServer` (`bun tests/screens-server.ts`) and
- * stops it afterwards. It needs the server's build, which it makes first unless TORQ_SCREENS_NO_BUILD is set.
+ * stops it afterwards. It needs the server's build, which it makes first unless TORQ_SCREENS_NO_BUILD is set
+ * (tests/sim-gate.ts reads it too, for the live page).
  */
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
