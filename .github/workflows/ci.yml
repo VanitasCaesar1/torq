@@ -13,6 +13,11 @@ concurrency:
   group: ci-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
+# The Android builds' Gradle caches are saved from main only. A pull request reads main's and no other's, and the 10 GB a
+# repository gets hold one set. When each pull request saved its own, main's were evicted and half of the runs started
+# with none. They are saved only after the job passed: a key is written once, so the few files of a run cut short in its
+# downloads would be all that later runs find. (setup-java's small caches save themselves, when main has none.)
+
 # Every job gets a read-only token; `changes` adds the pull request read it needs. Nothing here pushes or comments.
 permissions:
   contents: read
@@ -235,7 +240,7 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun scripts/sim-proof.ts --framework ${{ matrix.framework }} --work "$RUNNER_TEMP/sim-proof"
       - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        if: always() && steps.gradle-cache.outcome == 'success' && steps.gradle-cache.outputs.cache-hit != 'true'
+        if: github.ref == 'refs/heads/main' && steps.gradle-cache.outputs.cache-hit != 'true'
         with:
           path: |
             ~/.gradle/caches
@@ -533,9 +538,8 @@ jobs:
           restore-keys: native-gradle-${{ matrix.platform }}-
       - run: bun install --frozen-lockfile
       - run: bun run smoke:pack -- --work "$RUNNER_TEMP/torq-native" --native ${{ matrix.platform }}
-      # Saved even when the build fails, so a run cut short by a 429 keeps what it downloaded for the next one.
       - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        if: always() && steps.gradle-cache.outcome == 'success' && steps.gradle-cache.outputs.cache-hit != 'true'
+        if: github.ref == 'refs/heads/main' && steps.gradle-cache.outputs.cache-hit != 'true'
         with:
           path: |
             ~/.gradle/caches
@@ -590,9 +594,8 @@ jobs:
       # With push: `torqNotifications=true`, the Google services plugin and a stub google-services.json; the APK must hold
       # Torq's messaging service.
       - run: bun run smoke:pack -- --no-pack --framework react-native --native android --notifications --work "$RUNNER_TEMP/torq-rn-push"
-      # Saved even when the build fails, so a run cut short by a 429 keeps what it downloaded for the next one.
       - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        if: always() && steps.gradle-cache.outcome == 'success' && steps.gradle-cache.outputs.cache-hit != 'true'
+        if: github.ref == 'refs/heads/main' && steps.gradle-cache.outputs.cache-hit != 'true'
         with:
           path: |
             ~/.gradle/caches
@@ -695,9 +698,8 @@ jobs:
       - run: bun run smoke:pack -- --framework react-native --expo ${{ matrix.sdk }} --native ${{ matrix.platform }} --work "$RUNNER_TEMP/torq-rn-expo"
       # With expo-notifications installed, Torq is in `external` mode and adds no messaging service of its own.
       - run: bun run smoke:pack -- --no-pack --framework react-native --expo ${{ matrix.sdk }} --native ${{ matrix.platform }} --expo-notifications --work "$RUNNER_TEMP/torq-rn-expo-push"
-      # Saved even when the build fails, so a run cut short by a 429 keeps what it downloaded for the next one.
       - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        if: always() && matrix.platform == 'android' && steps.gradle-cache.outcome == 'success' && steps.gradle-cache.outputs.cache-hit != 'true'
+        if: github.ref == 'refs/heads/main' && matrix.platform == 'android' && steps.gradle-cache.outputs.cache-hit != 'true'
         with:
           path: |
             ~/.gradle/caches
