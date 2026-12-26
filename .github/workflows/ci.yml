@@ -213,8 +213,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        framework: [react-native, nitro-ui]
-    name: sim (${{ matrix.framework }})
+        # The script deals the cases out over a framework's parts. To add a machine, add a part and raise that
+        # framework's `parts`: a part missing here is cases that never run.
+        include:
+          - { framework: react-native, part: 1, parts: 3 }
+          - { framework: react-native, part: 2, parts: 3 }
+          - { framework: react-native, part: 3, parts: 3 }
+          - { framework: nitro-ui, part: 1, parts: 2 }
+          - { framework: nitro-ui, part: 2, parts: 2 }
+    name: sim (${{ matrix.framework }}, ${{ matrix.part }}/${{ matrix.parts }})
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     steps:
@@ -244,7 +251,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - run: bun install --frozen-lockfile
-      - run: bun scripts/sim-proof.ts --framework ${{ matrix.framework }} --work "$RUNNER_TEMP/sim-proof"
+      - run: bun scripts/sim-proof.ts --framework ${{ matrix.framework }} --part ${{ matrix.part }}/${{ matrix.parts }} --work "$RUNNER_TEMP/sim-proof"
       - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         if: github.ref == 'refs/heads/main' && steps.gradle-cache.outputs.cache-hit != 'true'
         with:
@@ -255,7 +262,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
-          name: sim-${{ matrix.framework }}
+          name: sim-${{ matrix.framework }}-${{ matrix.part }}
           path: |
             ${{ runner.temp }}/sim-proof/logs
             ${{ runner.temp }}/sim-proof/results
@@ -282,7 +289,7 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-      # The `sim (react-native)` job's cache, which that job saves: the app is the same.
+      # The `sim (react-native, …)` jobs' cache, which they save: the app is the same.
       - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
