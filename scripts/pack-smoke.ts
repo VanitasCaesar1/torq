@@ -1179,7 +1179,9 @@ async function shipAndroidBuild(consoleAddress: string, token: string): Promise<
   const env = {
     TORQ_ADMIN_TOKEN: token,
     SMOKE_KEYSTORE_PASSWORD: 'torq-smoke-keystore',
+    // Each framework reads its own property. Without NitroUI's, its build compiles Hermes for every ABI.
     ORG_GRADLE_PROJECT_reactNativeArchitectures: ABI,
+    ORG_GRADLE_PROJECT_nitroUIAbis: ABI,
   }
   // `torq build` registers on the console, which a NitroUI app's torq.json names only when a step needs it.
   const configPath = join(APP, 'torq.json')
