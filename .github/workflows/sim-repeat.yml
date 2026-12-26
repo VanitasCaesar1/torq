@@ -64,12 +64,14 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
+            ~/.cache/ccache
           key: sim-gradle-${{ matrix.framework }}-${{ hashFiles('scripts/lib/proof-app.ts', 'packages/react-native-torq/package.json', 'packages/react-native-torq/android/*.gradle', 'packages/nitro-ui-torq/package.json') }}
           restore-keys: sim-gradle-${{ matrix.framework }}-
       - name: Let this user open /dev/kvm
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: ./.github/actions/build-caches
       - run: bun install --frozen-lockfile
       # The counts decide, not one result: the last job reads them all.
       - run: bun scripts/sim-proof.ts --framework ${{ matrix.framework }} --cases "${{ matrix.cases }}" --count --work "$RUNNER_TEMP/sim-proof"

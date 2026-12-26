@@ -140,6 +140,7 @@ jobs:
               - 'packages/torq-protocol/**'
               - 'scripts/pack-smoke.ts'
               - 'scripts/pack.ts'
+              - '.github/actions/**'
               - '.github/workflows/ci.yml'
             swift:
               - 'packages/torq-native-core/ios/**'
@@ -179,6 +180,7 @@ jobs:
               - 'packages/torq-cli/src/artifact/**'
               - 'packages/torq-cli/package.json'
               - 'scripts/pack.ts'
+              - '.github/actions/**'
               - 'scripts/pack-smoke.ts'
               - 'scripts/sync-core.ts'
               - '.github/workflows/ci.yml'
@@ -203,6 +205,7 @@ jobs:
               - 'scripts/sim-host-proof.ts'
               - 'scripts/lib/**'
               - 'scripts/pack.ts'
+              - '.github/actions/**'
               - '.github/workflows/ci.yml'
   sim:
     # `torq sim check` on a real Android emulator, which Torq downloads and starts itself: a React Native 0.89 and a
@@ -237,12 +240,14 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
+            ~/.cache/ccache
           key: sim-gradle-${{ matrix.framework }}-${{ hashFiles('scripts/lib/proof-app.ts', 'packages/react-native-torq/package.json', 'packages/react-native-torq/android/*.gradle', 'packages/nitro-ui-torq/package.json') }}
           restore-keys: sim-gradle-${{ matrix.framework }}-
       - name: Let this user open /dev/kvm
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: ./.github/actions/build-caches
       - run: bun install --frozen-lockfile
       - run: bun scripts/sim-proof.ts --framework ${{ matrix.framework }} --work "$RUNNER_TEMP/sim-proof"
       - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
@@ -251,6 +256,7 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
+            ~/.cache/ccache
           key: ${{ steps.gradle-cache.outputs.cache-primary-key }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
@@ -259,6 +265,8 @@ jobs:
           path: |
             ${{ runner.temp }}/sim-proof/logs
             ${{ runner.temp }}/sim-proof/results
+      - run: ccache --show-stats
+        if: always()
   sim-host:
     # A sim host on the runner itself (docs/designs/sim-host.md, "Verification"): builds the image from this checkout,
     # starts the folder `torq sim-host init` writes, and runs checks on it with a React Native 0.89 app. Then it tries
@@ -288,12 +296,14 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
+            ~/.cache/ccache
           key: sim-gradle-react-native-${{ hashFiles('scripts/lib/proof-app.ts', 'packages/react-native-torq/package.json', 'packages/react-native-torq/android/*.gradle', 'packages/nitro-ui-torq/package.json') }}
           restore-keys: sim-gradle-react-native-
       - name: Let this user open /dev/kvm
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: ./.github/actions/build-caches
       - run: bun install --frozen-lockfile
       # agent-device's own daemon, whose Node is newer than the one the other tests are pinned to.
       - run: bun test test/host-agent-real.test.ts
@@ -301,6 +311,8 @@ jobs:
         env:
           TORQ_REAL_AGENT: "1"
       - run: bun scripts/sim-host-proof.ts --framework react-native --work "$RUNNER_TEMP/sim-host-proof"
+      - run: ccache --show-stats
+        if: always()
       # Only the logs and the results: the work folder also holds the host's secrets.
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
@@ -540,8 +552,11 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
+            ~/.cache/ccache
           key: native-gradle-${{ matrix.platform }}-${{ hashFiles('scripts/pack-smoke.ts', 'packages/nitro-ui-torq/package.json') }}
           restore-keys: native-gradle-${{ matrix.platform }}-
+      - uses: ./.github/actions/build-caches
+        if: matrix.platform == 'android'
       - run: bun install --frozen-lockfile
       - run: bun run smoke:pack -- --work "$RUNNER_TEMP/torq-native" --native ${{ matrix.platform }}
       - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
@@ -550,7 +565,10 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
+            ~/.cache/ccache
           key: ${{ steps.gradle-cache.outputs.cache-primary-key }}
+      - run: ccache --show-stats
+        if: always() && matrix.platform == 'android'
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
@@ -591,8 +609,10 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
+            ~/.cache/ccache
           key: rn-smoke-gradle-android-${{ hashFiles('scripts/pack-smoke.ts', 'packages/react-native-torq/package.json', 'packages/react-native-torq/android/*.gradle', 'packages/react-native-torq/nitrogen/generated/android/*.gradle') }}
           restore-keys: rn-smoke-gradle-android-
+      - uses: ./.github/actions/build-caches
       - run: bun install --frozen-lockfile
       # Each run also builds with `torq build --platform android`.
       - run: bun run smoke:pack -- --framework react-native --native android --work "$RUNNER_TEMP/torq-rn-089"
@@ -606,7 +626,10 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
+            ~/.cache/ccache
           key: ${{ steps.gradle-cache.outputs.cache-primary-key }}
+      - run: ccache --show-stats
+        if: always()
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
@@ -694,12 +717,15 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
+            ~/.cache/ccache
           key: rn-expo-builds-gradle-sdk${{ matrix.sdk }}-${{ hashFiles('scripts/pack-smoke.ts', 'packages/react-native-torq/package.json', 'packages/react-native-torq/android/*.gradle', 'packages/react-native-torq/nitrogen/generated/android/*.gradle') }}
           restore-keys: rn-expo-builds-gradle-sdk${{ matrix.sdk }}-
       - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
         if: matrix.platform == 'ios'
         with:
           ruby-version: "3.3"
+      - uses: ./.github/actions/build-caches
+        if: matrix.platform == 'android'
       - run: bun install --frozen-lockfile
       - run: bun run smoke:pack -- --framework react-native --expo ${{ matrix.sdk }} --native ${{ matrix.platform }} --work "$RUNNER_TEMP/torq-rn-expo"
       # With expo-notifications installed, Torq is in `external` mode and adds no messaging service of its own.
@@ -710,7 +736,10 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
+            ~/.cache/ccache
           key: ${{ steps.gradle-cache.outputs.cache-primary-key }}
+      - run: ccache --show-stats
+        if: always() && matrix.platform == 'android'
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
